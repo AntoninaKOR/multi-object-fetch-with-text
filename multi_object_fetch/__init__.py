@@ -1,5 +1,7 @@
 from gym.envs.registration import register
 
+from multi_object_fetch.language.instructions import MULTICOLORSHAPE_ENVIRONMENTS
+
 
 for environment in ['Reach', 'Push', 'Pick']:
     for task in ['Red', 'Reddest', 'Odd', 'OddGroups', 'Multicolor', 'MulticolorShape']:
@@ -9,7 +11,7 @@ for environment in ['Reach', 'Push', 'Pick']:
                     continue
                 if task == 'OddGroups' and num_distractors < 4:  # Odd with groups needs at least 2 x 2 others.
                     continue
-                if task == 'MulticolorShape' and environment != 'Reach':  # Shapes are Reach sites only.
+                if task == 'MulticolorShape' and environment not in MULTICOLORSHAPE_ENVIRONMENTS:
                     continue
 
                 initial_qpos = {
@@ -38,9 +40,10 @@ for environment in ['Reach', 'Push', 'Pick']:
                 if task in ('Multicolor', 'MulticolorShape'):
                     max_episode_steps *= 2
 
+                entry_point = 'multi_object_fetch.env:ReachEnv' if environment == 'Reach' else 'multi_object_fetch.env:ManipulateEnv'
                 register(
                     id=f'{environment}{task}_{num_distractors}Distractors_{reward_type}-v1',
-                    entry_point='multi_object_fetch.env:ReachEnv' if environment == 'Reach' else 'multi_object_fetch.env:ManipulateEnv',
+                    entry_point=entry_point,
                     kwargs=kwargs,
                     max_episode_steps=max_episode_steps,
                 )
@@ -49,7 +52,7 @@ for environment in ['Reach', 'Push', 'Pick']:
                     for split in ['train', 'val']:
                         register(
                             id=f'{environment}{task}_{num_distractors}Distractors_{reward_type}_{split.capitalize()}-v1',
-                            entry_point='multi_object_fetch.env:ReachEnv',
+                            entry_point=entry_point,
                             kwargs={**kwargs, 'split': split},
                             max_episode_steps=max_episode_steps,
                         )

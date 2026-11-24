@@ -34,11 +34,11 @@ Stack: put one block on another (e.g. `put the red block on the blue block`); bo
 python examples/run.py --policy user --task Onto1Fixed --num_distractors 2 --environment Stack
 ```
 
-MulticolorShape (Reach only): targets and distractors are spheres, cubes, or the Language Table block shapes moon,
+MulticolorShape (Reach and Push): targets and distractors are spheres, cubes, or the Language Table block shapes moon,
 star and pentagon, and the instruction names color and shape (e.g. `reach the red star`). With at least one
 distractor, one of them has the target's color and another shape; with at least two, another has the target's shape
 and another color; every (color, shape) pair appears at most once. `target_shape` in `info` indexes
-`MULTISHAPE_NAMES`. The mesh shapes are visual only, like the sites: 8 cm across (the sphere's diameter), never
+`MULTISHAPE_NAMES`. In Reach the mesh shapes are visual only, like the sites: 8 cm across (the sphere's diameter), never
 touched by the gripper. They face the frontview camera, so the outline stays readable, with a random twist per
 episode for variety (up to 30 degrees in the outline's plane and 20 degrees out of it; `ReachEnv.MESH_MAX_ROLL` /
 `MESH_MAX_TILT`). Cubes are twisted too: any turn about the vertical and up to 20 degrees of tilt (`CUBE_MAX_YAW` /
@@ -46,6 +46,19 @@ episode for variety (up to 30 degrees in the outline's plane and 20 degrees out 
 Table's OBJ blocks (MuJoCo 2.1 cannot read OBJ) with `scripts/convert_language_table_meshes.py`.
 ```
 python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Reach
+```
+
+In Push the blocks are physical: each lies flat on the table with a random turn about the vertical (cubes up to 45
+degrees, spheres none), with the density of the 2 kg block, and episodes last 200 steps. MuJoCo collides a mesh as
+its convex hull, so the moon, star and pentagon collide as convex prisms of their outlines, generated into
+`multi_object_fetch/assets/meshes/pieces` with `scripts/make_convex_pieces.py` (moon: 4 pieces, pentagon: 1, star: one
+wedge per arm; the thin triangles at the star's notch bottoms count for its mass only, in `pieces/fill`). The pieces
+have stiff contacts (`STIFF_CONTACT`); spheres and cubes keep MuJoCo's defaults. Known limitation: MuJoCo 2.1's
+mesh collisions return NaN contact normals for some poses of two different shapes pressed together (or a cube and a
+mesh shape), which ends the episode with `unstable` in `info`; with random actions and 4 distractors about 40% of
+episodes end that way, against about 1% when all blocks share a shape.
+```
+python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Push
 ```
 
 Held-out color-shape pairs, to test generalization to unseen combinations: `_Train` IDs (e.g.
@@ -69,7 +82,7 @@ names (`{Env}{Task}_{n}Distractors_{Reward}-v1`) do not parse them.
 The following arguments are used to configure the environments and can be tested in `examples/run.py`:
 - `policy`: Whether to control the agent via the keyboard or run a random policy be in `random`, `user`.
 - `environment`: Selects the environment to run and can be in `Reach`, `Push`, `Pick`, and `Stack`.
-- `task`: Selects which task to run and can be in `Red`, `Reddest`, `Odd`, `OddGroups`, `Multicolor`, and `MulticolorShape` (Reach only), or `Onto1`, `Onto1Fixed`, `Onto2` and `Onto2Fixed` (Stack).
+- `task`: Selects which task to run and can be in `Red`, `Reddest`, `Odd`, `OddGroups`, `Multicolor`, and `MulticolorShape` (Reach and Push), or `Onto1`, `Onto1Fixed`, `Onto2` and `Onto2Fixed` (Stack).
 - `num_distractors`: Number of distractor targets/blocks to use in the environment.
 - `no_language`: Disable HomeGrid-style parallel token streaming.
 - `no_viz`: Disable the on-frame instruction overlay.

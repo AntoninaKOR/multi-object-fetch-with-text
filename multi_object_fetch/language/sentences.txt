@@ -372,3 +372,83 @@ reach the magenta pentagon
 reach the dodger blue moon
 reach the dodger blue star
 reach the dodger blue pentagon
+push the green sphere
+push the green cube
+push the green moon
+push the green star
+push the green pentagon
+push the dark slate gray sphere
+push the dark slate gray cube
+push the dark slate gray moon
+push the dark slate gray star
+push the dark slate gray pentagon
+push the saddle brown sphere
+push the saddle brown cube
+push the saddle brown moon
+push the saddle brown star
+push the saddle brown pentagon
+push the midnight blue sphere
+push the midnight blue cube
+push the midnight blue moon
+push the midnight blue star
+push the midnight blue pentagon
+push the dark green sphere
+push the dark green cube
+push the dark green moon
+push the dark green star
+push the dark green pentagon
+push the dark khaki sphere
+push the dark khaki cube
+push the dark khaki moon
+push the dark khaki star
+push the dark khaki pentagon
+push the turquoise sphere
+push the turquoise cube
+push the turquoise moon
+push the turquoise star
+push the turquoise pentagon
+push the red sphere
+push the red cube
+push the red moon
+push the red star
+push the red pentagon
+push the orange sphere
+push the orange cube
+push the orange moon
+push the orange star
+push the orange pentagon
+push the yellow sphere
+push the yellow cube
+push the yellow moon
+push the yellow star
+push the yellow pentagon
+push the violet red sphere
+push the violet red cube
+push the violet red moon
+push the violet red star
+push the violet red pentagon
+push the blue sphere
+push the blue cube
+push the blue moon
+push the blue star
+push the blue pentagon
+push the spring green sphere
+push the spring green cube
+push the spring green moon
+push the spring green star
+push the spring green pentagon
+push the thistle sphere
+push the thistle cube
+push the thistle moon
+push the thistle star
+push the thistle pentagon
+push the magenta sphere
+push the magenta cube
+push the magenta moon
+push the magenta star
+push the magenta pentagon
+push the dodger blue sphere
+push the dodger blue cube
+push the dodger blue moon
+push the dodger blue star
+push the dodger blue pentagon

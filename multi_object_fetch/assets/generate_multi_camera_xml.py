@@ -51,13 +51,65 @@ base = '''
 
 # Mesh shapes face the frontview camera (same orientation as the camera, whose -z is the view direction).
 SHAPE_EULER = "0. 1.0 1.571"
+# Contacts of the mesh shapes' convex pieces: stiffer and harder than MuJoCo's default (solref 0.02 1, solimp 0.9
+# 0.95 0.001), so a piece touching the table or a finger at a single point (mesh collisions give one contact) does
+# not sink millimetres into it. Spheres and cubes keep the default, like the blocks: box-box collisions can add a
+# contact at the table's corner, which stiff contacts turn into a kick.
+STIFF_CONTACT = 'solref="0.004 1" solimp="0.99 0.999 0.001"'
+# Contact buffers for the many convex pieces of MulticolorShape objects.
+SHAPE_OBJECTS_SIZE = '<size njmax="3000" nconmax="1000"></size>'
+
+
+def shape_object_assets(shape_objects, object_size):
+    """Mesh assets for shape_object_body: the visual mesh and the convex pieces of each mesh shape."""
+    assets = []
+    for shape, (mesh, pieces) in shape_objects.items():
+        assets.append(f'<mesh name="shape_{shape}" file="{mesh}" scale="{object_size} {object_size} {object_size}"></mesh>')
+        assets += [f'<mesh name="piece_{shape}_{k}" file="{piece}" scale="{object_size} {object_size} {object_size}"></mesh>'
+                   for k, piece in enumerate(pieces)]
+    return assets
+
+
+def shape_object_geoms(name, shape, object_size, pieces, extra=""):
+    """Collision geoms of one MulticolorShape shape on body name: the primitive itself, or the mesh's convex
+    pieces "<name>:<shape>:<k>" (hidden; the mesh geom "<name>:<shape>" draws the shape and never collides)."""
+    if shape == "sphere":
+        return f'<geom name="{name}:sphere" type="sphere" size="{object_size}" condim="3"{extra}></geom>'
+    if shape == "cube":
+        return (f'<geom name="{name}:cube" type="box" size="{object_size} {object_size} {object_size}" condim="3"'
+                f'{extra}></geom>')
+    return "".join(f'<geom name="{name}:{shape}:{k}" type="mesh" mesh="piece_{shape}_{k}" condim="3" {STIFF_CONTACT}'
+                   f'{extra}></geom>' for k in range(len(pieces)))
+
+
+def shape_object_body(i, shape_objects, object_size):
+    """object{i} with every MulticolorShape shape: the cube collides and shows (like a block); the env switches
+    shapes per episode via geom_contype/conaffinity, rgba and group, and sets the body's mass and inertia."""
+    name = f"object{i}"
+    hidden = ' contype="0" conaffinity="0" group="3" rgba="1 1 1 0"'
+    geoms = [shape_object_geoms(name, "sphere", object_size, (), hidden),
+             shape_object_geoms(name, "cube", object_size, (), ' rgba="1 1 1 1"')]
+    for shape, (_, pieces) in shape_objects.items():
+        geoms.append(f'<geom name="{name}:{shape}" type="mesh" mesh="shape_{shape}"{hidden}></geom>')
+        geoms.append(shape_object_geoms(name, shape, object_size, pieces, hidden))
+    # The 2 kg block's inertia; replaced per shape.
+    inertia = 2 * (2 * object_size) ** 2 / 6
+    return f'''<body name="{name}" pos="0.025 0.025 0.025">
+        <joint name="{name}:joint" type="free" damping="0.01"></joint>
+        <inertial pos="0 0 0" mass="2" diaginertia="{inertia} {inertia} {inertia}"></inertial>
+        {"".join(geoms)}
+        <site name="{name}" pos="0 0 0" size="0.02 0.02 0.02" rgba="1 0 0 0" type="sphere"></site>
+    </body>'''
 
 
 def generate_multi_camera_xml(num_blocks: int, robot: str, task='vbb', target_size=0.02, object_size=0.025, num_targets=0,
-                              shape_meshes=None, fixed_blocks=()):
+                              shape_meshes=None, fixed_blocks=(), shape_objects=None):
     """shape_meshes (reach only): {shape name: STL path}. Each target/distractor site gets a body "<site>:shapes" with
     one invisible, non-colliding mesh geom "<site>:<shape name>" per shape, scaled by target_size; move the body
     via model.body_pos and show a shape by setting its geom alpha.
+
+    shape_objects (pick_place only): {mesh shape name: (STL path, [convex piece STL paths])}. The blocks become
+    MulticolorShape objects that can take any shape, scaled by object_size (see shape_object_body).
 
     fixed_blocks: ids of blocks without a free joint (welded to the world; move them via model.body_pos).
     """
@@ -105,15 +157,21 @@ def generate_multi_camera_xml(num_blocks: int, robot: str, task='vbb', target_si
         else:
             if task == 'vbb':
                 sites.append(site_base.format(**dict(id=i, target_size=target_size, color=colors[i])))
-            block = block_base.format(**dict(id=i, object_size=object_size))
+            block = (shape_object_body(i, shape_objects, object_size) if shape_objects
+                     else block_base.format(**dict(id=i, object_size=object_size)))
             if i in fixed_blocks:
                 block = block.replace(f'<joint name="object{i}:joint" type="free" damping="0.01"></joint>', '')
             block_bodies.append(block)
             assets.append(asset_base.format(**dict(id=i, color=colors[i])))
 
+    if task == 'pick_place' and shape_objects:
+        assets += shape_object_assets(shape_objects, object_size)
+
     if task == 'render':
         for i in range(num_targets):
             sites.append(site_base.format(**dict(id=i, target_size=target_size, color=colors[i])))
 
-    return base.format(**dict(assets="\n".join(assets), target_sites="\n".join(sites), robot_file=robot_file, object_bodies="\n".join(block_bodies))) \
-        if not task == 'reach' else base.format(**dict(assets="\n".join(assets), target_sites="\n".join(sites + block_bodies), robot_file=robot_file, object_bodies=""))
+    if task != 'reach':
+        xml = base.format(**dict(assets="\n".join(assets), target_sites="\n".join(sites), robot_file=robot_file, object_bodies="\n".join(block_bodies)))
+        return xml.replace('<mujoco>', f'<mujoco>\n    {SHAPE_OBJECTS_SIZE}', 1) if shape_objects else xml
+    return base.format(**dict(assets="\n".join(assets), target_sites="\n".join(sites + block_bodies), robot_file=robot_file, object_bodies=""))
