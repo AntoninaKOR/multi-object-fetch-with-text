@@ -2,22 +2,13 @@
 from itertools import combinations
 
 import gym
+import mujoco
 import numpy as np
 import pytest
 
-if not hasattr(gym, 'GoalEnv'):
-    # gym 0.26 (used by dynalang) removed GoalEnv, which fetch-block-construction still subclasses.
-    class GoalEnv(gym.Env):
-        def compute_reward(self, achieved_goal, desired_goal, info):
-            raise NotImplementedError
-
-    gym.GoalEnv = GoalEnv
-
-from fetch_block_construction.envs.robotics import fetch_env  # noqa: E402
-from mujoco_py.builder import MujocoException  # noqa: E402
-from mujoco_py.generated import const  # noqa: E402
-
-import multi_object_fetch.env  # noqa: E402  # also registers the gym envs
+import multi_object_fetch.env  # also registers the gym envs
+from multi_object_fetch import robot_env as fetch_env
+from multi_object_fetch.sim import MujocoException
 from multi_object_fetch.language import LanguageWrapper
 from multi_object_fetch.language.instructions import (COLOR_NAMES, INSTRUCTIONS, MESH_SHAPE_NAMES,
                                                     MULTICOLORSHAPE_HELDOUT, MULTISHAPE_NAMES)
@@ -305,6 +296,19 @@ def test_unstable_step(name, monkeypatch):
     assert info['num_distractors'] == 2
     assert 0 <= info['target_color'] < len(COLOR_NAMES)
     assert ('goal_height' in info) == name.startswith('Pick')
+
+
+def test_nan_state_is_unstable():
+    """A real MuJoCo warning (not a forced exception): a NaN velocity makes the step unstable, and the next episode
+    starts clean."""
+    env = make('PushMulticolor_2Distractors_Dense-v1')
+    env.reset()
+    env.sim.data.qvel[:] = np.nan
+    _, reward, done, info = env.step(np.zeros(4))
+    assert done and reward == 0.0 and info['unstable'] is True
+    env.reset()
+    _, _, _, info = env.step(np.zeros(4))
+    assert info['unstable'] is False and np.all(np.isfinite(env.sim.data.qpos))
 
 
 STACK_TASKS = ['Onto1', 'Onto1Fixed', 'Onto2', 'Onto2Fixed']
@@ -708,7 +712,7 @@ def test_cubes_are_twisted():
         for name in ['target0'] + [f'distractor{i}' for i in range(4)]:
             site_id = m.site_name2id(name)
             rot = d.site_xmat[site_id].reshape(3, 3)
-            if name in env.mesh_shapes or m.site_type[site_id] != const.GEOM_BOX:
+            if name in env.mesh_shapes or m.site_type[site_id] != mujoco.mjtGeom.mjGEOM_BOX:
                 assert np.allclose(m.site_quat[site_id], [1, 0, 0, 0])  # only cubes are twisted
                 continue
             tilts.append(np.degrees(np.arccos(np.clip(rot[2, 2], -1, 1))))  # cube's z vs world up
@@ -794,10 +798,10 @@ def collision_points(env, name):
         if m.geom_bodyid[g] != body or not m.geom_contype[g]:
             continue
         pos, mat = d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3)
-        if m.geom_type[g] == const.GEOM_MESH:
+        if m.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
             mesh = m.geom_dataid[g]
             local = m.mesh_vert[m.mesh_vertadr[mesh]:m.mesh_vertadr[mesh] + m.mesh_vertnum[mesh]]
-        elif m.geom_type[g] == const.GEOM_BOX:
+        elif m.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX:
             local = m.geom_size[g] * np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])
         else:
             local = m.geom_size[g][0] * np.array([[0, 0, -1], [0, 0, 1]])

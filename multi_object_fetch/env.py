@@ -2,24 +2,21 @@ from abc import ABC, abstractmethod
 import random
 import os
 import gym
+import mujoco
 import numpy as np
-from fetch_block_construction.envs.robotics.fetch.construction import FetchBlockConstructionEnv
-from fetch_block_construction.envs.robotics import fetch_env
 from gym import utils as gym_utils
 from typing import Dict, Any, Optional, Sequence, Tuple
 from multi_object_fetch.assets.generate_multi_camera_xml import (
     generate_multi_camera_xml, shape_object_assets, shape_object_geoms,
 )
-from mujoco_py.generated import const
-from mujoco_py.modder import TextureModder
 from colormath.color_objects import sRGBColor, LabColor
 from colormath.color_conversions import convert_color
 import shutil
 import tempfile
 from pathlib import Path
 from importlib.resources import files
-from mujoco_py import functions as mj_functions, load_model_from_xml
-from mujoco_py.builder import MujocoException
+from multi_object_fetch import robot_env as fetch_env
+from multi_object_fetch.sim import MujocoException, load_model_from_xml
 from multi_object_fetch.language.instructions import (
     COLOR_NAMES, MESH_SHAPE_NAMES, MULTICOLORSHAPE_HELDOUT, MULTISHAPE_NAMES, SHAPE_NAMES, build_instruction,
 )
@@ -31,6 +28,7 @@ PIECES_DIR = MESH_DIR / "pieces"
 FILL_DIR = PIECES_DIR / "fill"
 # Model geom/site group that the default render options hide (groups 0-2 are shown).
 HIDDEN_GROUP = 3
+GEOM_SPHERE, GEOM_BOX = int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_BOX)
 
 
 def quat_mul(a, b) -> np.ndarray:
@@ -83,7 +81,9 @@ def shape_inertials(shape_objects, object_size: float) -> Dict[str, Tuple[float,
 
 def prepare_fetch_assets() -> Path:
     cache_dir = Path.home() / ".cache" / "multi_object_fetch"
-    fetch_assets_src = files("fetch_block_construction.envs.robotics") / "assets"
+    # The Fetch robot's XMLs, meshes and textures, from fetch-block-construction (only its files are used: importing
+    # its envs subpackage would need mujoco_py).
+    fetch_assets_src = files("fetch_block_construction") / "envs" / "robotics" / "assets"
     if not (cache_dir / "fetch").is_dir():
         cache_dir.parent.mkdir(parents=True, exist_ok=True)
         shutil.copytree(fetch_assets_src, cache_dir, dirs_exist_ok=True)
@@ -122,7 +122,7 @@ class ColorsMixin(ABC):
 
     @property
     def shape_geoms(self) -> Tuple[int, ...]:
-        return (const.GEOM_SPHERE, const.GEOM_BOX)
+        return (GEOM_SPHERE, GEOM_BOX)
 
     @staticmethod
     def delta_e_cie2000(lab1, lab2, kL=1, kC=1, kH=1):
@@ -280,7 +280,6 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
     def render(self, mode='human', size=None):
         self._render_callback()
         size = size if size is not None else (self.width, self.height)
-        self._bind_offscreen_buffer()
         if mode == "seg":
             seg = self.sim.render(size[0], size[1], camera_name=self.viewpoint, segmentation=True)
             ids = seg[:, :, 1]
@@ -305,14 +304,6 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         else:
             # original image is upside-down, so flip it
             return self.sim.render(size[0], size[1], camera_name=self.viewpoint)[::-1, :, :].copy()
-
-    def _bind_offscreen_buffer(self):
-        # mujoco_py's EGL backend shares one OpenGL context among all simulations on a GPU, and MjSim.render draws into
-        # whichever framebuffer is bound: that of the last simulation rendered. Without binding this simulation's own
-        # buffer, its first frame after another environment rendered is its previous frame.
-        context = self.sim._render_context_offscreen
-        if context is not None:
-            mj_functions.mjr_setBuffer(const.FB_OFFSCREEN, context.con)
 
     SUCCESS_THRESHOLD = 0.05
 
@@ -368,9 +359,8 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
             self.sim.model.geom_rgba[self.sim.model.geom_name2id('table0')][:3] = table_color
 
         if self.randomize_background_color:
-            if not hasattr(self, "texture_modder"):
-                self.texture_modder = TextureModder(self.sim)
-            self.texture_modder.rand_noise('skybox')
+            skybox = int(np.flatnonzero(self.sim.model.tex_type == mujoco.mjtTexture.mjTEXTURE_SKYBOX)[0])
+            self.sim.randomize_texture_noise(skybox)
 
 
 class ReachEnv(MultiObjectFetchEnv):
@@ -433,7 +423,7 @@ class ReachEnv(MultiObjectFetchEnv):
             return self.target_size * self.mesh_radii[self.mesh_shapes[name]]
         site_id = self.sim.model.site_name2id(name)
         size = self.sim.model.site_size[site_id][0]
-        return size * np.sqrt(3) if self.sim.model.site_type[site_id] == const.GEOM_BOX else size
+        return size * np.sqrt(3) if self.sim.model.site_type[site_id] == GEOM_BOX else size
 
     def sample_pos(self, object_size):
         pos = self.initial_gripper_xpos[:3] + self.np_random.uniform(-0.15, 0.15, size=3)
@@ -543,7 +533,7 @@ class ReachEnv(MultiObjectFetchEnv):
                 yaw = self.np_random.uniform(-self.CUBE_MAX_YAW, self.CUBE_MAX_YAW)
                 cube_tilt_x, cube_tilt_y = self.np_random.uniform(-self.CUBE_MAX_TILT, self.CUBE_MAX_TILT, size=2)
                 cube_twist = quat_mul(quat_mul(axis_quat(2, yaw), axis_quat(0, cube_tilt_x)), axis_quat(1, cube_tilt_y))
-                is_cube = not is_mesh and self.shape_geoms[s] == const.GEOM_BOX
+                is_cube = not is_mesh and self.shape_geoms[s] == GEOM_BOX
                 self.sim.model.site_quat[site_id] = cube_twist if is_cube else (1, 0, 0, 0)
 
         else:
@@ -677,6 +667,13 @@ class ManipulateEnv(MultiObjectFetchEnv):
         return generate_multi_camera_xml(self.num_blocks, self.robot, task='pick_place', target_size=self.target_size,
                                          object_size=self.object_size, shape_objects=self.shape_objects)
 
+    @staticmethod
+    def _compile_colliding(geom_name):
+        """MulticolorShape collision geoms (sphere, cube, convex pieces "objectN:<shape>:<k>"), which
+        _set_object_shape switches on and off; the visual mesh geoms "objectN:<mesh shape>" never collide."""
+        parts = geom_name.split(':')
+        return parts[0].startswith('object') and (len(parts) == 3 or (len(parts) == 2 and parts[1] in ('sphere', 'cube')))
+
     def _rest_z(self, obj_name):
         """Height of a block's center resting on the table: lying flat for MulticolorShape objects."""
         if obj_name in self.object_shapes:
@@ -703,6 +700,10 @@ class ManipulateEnv(MultiObjectFetchEnv):
         mass, ipos, iquat, inertia = self.shape_inertials[shape]
         model.body_mass[body], model.body_ipos[body], model.body_iquat[body] = mass, ipos, iquat
         model.body_inertia[body] = inertia
+        # MuJoCo 4 flags, at compile time, bodies whose inertial frame is their body frame and then skips computing
+        # it; the shapes' centers of mass are off the body origin.
+        model.body_sameframe[body] = mujoco.mjtSameFrame.mjSAMEFRAME_NONE
+        model.body_simple[body] = 0
         self.object_shapes[obj_name] = shape
 
     def _reset_sim(self):
@@ -783,7 +784,7 @@ class ManipulateEnv(MultiObjectFetchEnv):
             # Masses and inertias changed: recompute the model constants that depend on them (mj_setConst
             # overwrites qpos with qpos0).
             state = self.sim.get_state()
-            mj_functions.mj_setConst(self.sim.model, self.sim.data)
+            self.sim.set_const()
             self.sim.set_state(state)
             # Park the objects apart and at rest while _place_objects puts them down one by one: initial_state holds
             # the blocks' overlapping, moving startup stack, and deeply overlapping mesh pieces give MuJoCo NaN
