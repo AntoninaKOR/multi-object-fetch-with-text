@@ -5,14 +5,15 @@ setup(
         name="multi-object-fetch",
         version="0.1",
         packages=find_packages(),
+        python_requires=">=3.11",  # MuJoCo 4
         install_requires=[
-            "cython<3",
-            "gym<=0.17.3",
-            "mujoco-py", 
+            "colormath",
+            "gym<=0.26.2",
+            "mujoco>=4.0.1",
             "opencv-python",
             "pynput",
             "tabulate",
             "tqdm",
-            "numpy==1.24.3"
+            "numpy>=1.24.3,<2"
         ],
     )

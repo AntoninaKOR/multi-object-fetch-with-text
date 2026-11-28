@@ -8,12 +8,12 @@ dependencies:
   - pip:
     - argparse
     - colormath
-    - cython<3
+    # Only the Fetch robot's asset files are used (its envs need mujoco_py; the package itself requires only gym).
     - git+https://github.com/maltemosbach/fetch-block-construction.git@master#egg=fetch_block_construction
-    - gym<=0.17.3
-    - mujoco-py 
+    - gym<=0.26.2
+    - mujoco==4.0.1
     - opencv-python
     - pynput
     - tabulate
     - tqdm
-    - numpy==1.24.3
+    - numpy==1.26.4

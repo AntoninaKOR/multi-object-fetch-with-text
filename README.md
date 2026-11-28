@@ -11,12 +11,18 @@ reasoning tasks (Red, Reddest, Odd, OddGroups). Multicolor samples a random targ
 | **Pick**  |  <img style="width: 128px;" src="docs/images/PickRed.png">  |  <img style="width: 128px;" src="docs/images/PickReddest.png">   | <img style="width: 128px;" src="docs/images/PickOdd.png">  | <img style="width: 128px;" src="docs/images/PickOddGroups.png">  |
 
 ## Installation
-The easiest way to install is to use the provided `create_conda_env.sh` script. This creates a conda environment called `mof` with all the necessary dependencies, sets up MuJoCo and copies asset files.
+The easiest way to install is to use the provided `create_conda_env.sh` script. This creates a conda environment called `mof` (Python 3.11) with all the necessary dependencies, including MuJoCo 4 (the `mujoco` pip package; nothing to install separately).
 ```
 ./create_conda_env.sh
 source ~/.bashrc
 conda activate mof
 ```
+
+Physics and rendering run on MuJoCo 4 through `multi_object_fetch/sim.py`, which keeps the mujoco_py interface the
+environments were written for (`env.sim.data.get_site_xpos(name)`, `env.sim.get_state()`, ...). `sim.step()` raises
+`multi_object_fetch.sim.MujocoException` on a MuJoCo warning, which ends the episode with `unstable` in `info`.
+Rendering is offscreen, with one OpenGL context per environment; on a Linux machine without a display it uses EGL
+(`MUJOCO_GL=egl`, set automatically if `MUJOCO_GL` and `DISPLAY` are unset).
 
 ## Getting Started
 To verify that the installation was successful, environments can be run with a random or user-controlled policy. An example command to control the robot on a pick-and-place task is:
@@ -43,7 +49,8 @@ touched by the gripper. They face the frontview camera, so the outline stays rea
 episode for variety (up to 30 degrees in the outline's plane and 20 degrees out of it; `ReachEnv.MESH_MAX_ROLL` /
 `MESH_MAX_TILT`). Cubes are twisted too: any turn about the vertical and up to 20 degrees of tilt (`CUBE_MAX_YAW` /
 `CUBE_MAX_TILT`). The mesh shapes are STL files in `multi_object_fetch/assets/meshes`, converted from Language
-Table's OBJ blocks (MuJoCo 2.1 cannot read OBJ) with `scripts/convert_language_table_meshes.py`.
+Table's OBJ blocks with `scripts/convert_language_table_meshes.py` (the environments first ran on MuJoCo 2.1, which
+cannot read OBJ).
 ```
 python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Reach
 ```
@@ -53,10 +60,10 @@ degrees, spheres none), with the density of the 2 kg block, and episodes last 20
 its convex hull, so the moon, star and pentagon collide as convex prisms of their outlines, generated into
 `multi_object_fetch/assets/meshes/pieces` with `scripts/make_convex_pieces.py` (moon: 4 pieces, pentagon: 1, star: one
 wedge per arm; the thin triangles at the star's notch bottoms count for its mass only, in `pieces/fill`). The pieces
-have stiff contacts (`STIFF_CONTACT`); spheres and cubes keep MuJoCo's defaults. Known limitation: MuJoCo 2.1's
-mesh collisions return NaN contact normals for some poses of two different shapes pressed together (or a cube and a
-mesh shape), which ends the episode with `unstable` in `info`; with random actions and 4 distractors about 40% of
-episodes end that way, against about 1% when all blocks share a shape.
+have stiff contacts (`STIFF_CONTACT`); spheres and cubes keep MuJoCo's defaults. With random actions and 4
+distractors, no episode in 100 ends `unstable`, with mixed shapes or with every block the same shape (on MuJoCo 2.1,
+whose mesh collisions gave NaN contact normals for two different shapes pressed together, about 40% of mixed-shape
+episodes did).
 ```
 python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Push
 ```
