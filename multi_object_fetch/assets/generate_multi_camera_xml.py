@@ -1,4 +1,19 @@
-from fetch_block_construction.envs.robotics.fetch.colors import get_colors
+import colorsys
+import itertools
+from fractions import Fraction
+
+
+def get_colors(n):
+    """n distinct colors as "r g b" strings (fetch-block-construction's colors.get_colors: hues 0, 1/2, 1/4, 3/4,
+    1/8, ..., each at saturation 0.6 and values 0.8 and 0.5)."""
+    def fractions():
+        yield 0
+        for k in itertools.count():
+            for j in range(1, 2 ** k, 2):
+                yield Fraction(j, 2 ** k)
+    hsvs = ((h, Fraction(6, 10), v) for h in fractions() for v in (Fraction(8, 10), Fraction(5, 10)))
+    return ["{} {} {}".format(*(round(float(c), 4) for c in colorsys.hsv_to_rgb(*hsv)))
+            for hsv in itertools.islice(hsvs, n)]
 BASIC_COLORS = ["0 1 0", "1 1 0", "0.2 0.8 0.8", "0.8 0.2 0.8", "1.0 0.0 0.0", "0 0 0"]
 
 base = '''
@@ -25,7 +40,7 @@ base = '''
 
         <include file="{robot_file}.xml"></include>
 
-        <-- Add additional cameras -->
+        <!-- Additional cameras -->
         <body name="frontview_camera_body" pos="0 0 0">
 				<camera euler="0. 1.0 1.571" fovy="60" name="frontview" pos="1.9 0.75 0.8"></camera>
 		</body>
