@@ -26,6 +26,51 @@ MESH_DIR = Path(__file__).resolve().parent / "assets" / "meshes"
 # Model geom/site group that the default render options hide (groups 0-2 are shown).
 HIDDEN_GROUP = 3
 
+# Stages of the Stack tasks' Shaped reward (see shaped_stack_reward).
+SHAPED_PLACED = 1.0
+SHAPED_RELEASED = 0.9
+SHAPED_REACH = 0.15  # Most for reaching the block.
+SHAPED_GRASPED = 0.25  # Grasped, then up to SHAPED_LIFT + SHAPED_CARRY + SHAPED_SEAT more.
+SHAPED_LIFT = 0.1
+SHAPED_CARRY = 0.15
+SHAPED_SEAT = 0.1
+SHAPED_OVER_TOLERANCE = 0.01  # m: a released block this far below the stacked height, over the top face, still counts.
+SHAPED_OVER_LIFT = 0.8  # ... if it is also this high (a fraction of the stacked height): not on a knocked-over base.
+
+
+def shaped_stack_reward(placed: bool, released_on_base: bool, grasped: bool, grip_dist: float, lift: float,
+                        xy_dist: float, height: float, carry_range: float, centre_radius: float) -> float:
+    """The Stack tasks' Shaped reward: every stage pays more than the one before, and within the grasped stage every
+    centimetre of lift and of carry toward the base pays.
+
+    placed: 1. released_on_base (on the base, touching it, not grasped, not yet still): 0.9.
+    Carried (grasped, or released over the base's top face, at most SHAPED_OVER_TOLERANCE below the stacked position
+    and at least SHAPED_OVER_LIFT high, e.g. falling onto it, so letting go never pays less than holding):
+        0.25 + 0.1 * lift + 0.15 * lift**2 * near + 0.1 * lift * centred * lowered, at most 0.6, where
+        lift: the block's height above the table as a fraction of the stacked height (clipped to [0, 1]), so dragging
+            it along the table earns no carry credit, and carrying it low (into the side of a tower) earns little;
+        near = 1 - xy_dist / carry_range: the horizontal distance to the base's centre (clipped);
+        centred = 1 - xy_dist / centre_radius (clipped): highest where a release leaves the block on the base, 0
+            where it would tip off;
+        lowered = 1 - tanh(10 * height), height above the stacked position (clipped at 0).
+    Otherwise: up to 0.15 for reaching, 0.15 * (1 - tanh(5 * grip_dist)).
+    A held block earns at most 0.6, so releasing it on the base pays 0.3 more.
+    """
+    if not (carry_range > 0 and centre_radius > 0):
+        raise ValueError(f"carry_range and centre_radius must be positive, got {carry_range}, {centre_radius}")
+    if placed:
+        return SHAPED_PLACED
+    if released_on_base and not grasped:
+        return SHAPED_RELEASED
+    over_base = xy_dist < centre_radius and height > -SHAPED_OVER_TOLERANCE and lift >= SHAPED_OVER_LIFT
+    if not (grasped or over_base):
+        return float(SHAPED_REACH * (1 - np.tanh(5 * max(grip_dist, 0.0))))
+    lift = float(np.clip(lift, 0.0, 1.0))
+    near = float(np.clip(1 - xy_dist / carry_range, 0.0, 1.0))
+    centred = float(np.clip(1 - xy_dist / centre_radius, 0.0, 1.0))
+    lowered = float(1 - np.tanh(10 * max(height, 0.0)))
+    return SHAPED_GRASPED + lift * (SHAPED_LIFT + SHAPED_CARRY * lift * near + SHAPED_SEAT * centred * lowered)
+
 
 def quat_mul(a, b) -> np.ndarray:
     """Hamilton product of (w, x, y, z) quaternions."""
