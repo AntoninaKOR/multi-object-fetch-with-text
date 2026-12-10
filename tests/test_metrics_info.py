@@ -561,6 +561,198 @@ def test_stack_maniskill_reward(task):
 SHAPE = 'ReachMulticolorShape_{}Distractors_Dense-v1'
 
 
+# ------------------------------------------------------------------------------------------------ Shaped reward
+# Staged rewards of the scripted stack below (seed 1, 2 distractors), recorded on dev 189886a on the H200 test host
+# (mof-text env); other MuJoCo builds may move the contact-heavy rollout slightly, hence the tolerances.
+STAGED_BASELINE = {
+    'Onto1': (76.936083, [0.108275, 0.199096, 0.4, 0.516836, 0.723769, 0.8, 1.0, 1.0]),
+    'Onto1Fixed': (76.827817, [0.108146, 0.199259, 0.4, 0.516836, 0.723517, 0.8, 1.0, 1.0]),
+    'Onto2': (74.908619, [0.057182, 0.199067, 0.4, 0.507233, 0.719056, 0.8, 1.0, 1.0]),
+    'Onto2Fixed': (74.992595, [0.05709, 0.199255, 0.4, 0.507297, 0.718318, 0.8, 1.0, 1.0]),
+}
+
+
+def run_stack_phases(env, plan):
+    """Follow the plan; return the rewards and infos of each of its phases."""
+    rewards, infos = [[] for _ in plan], [[] for _ in plan]
+    for k, (pos, gripper, steps) in enumerate(plan):
+        for _ in range(steps):
+            _, reward, done, info = env.step(move_towards(env, np.asarray(pos), gripper))
+            check_stack_step(env, info)
+            assert not done
+            rewards[k].append(reward)
+            infos[k].append(info)
+    return rewards, infos
+
+
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_staged_reward_is_unchanged(task):
+    env = make(f'Stack{task}_2Distractors_Staged-v1', seed=1)
+    env.reset()
+    rewards, _ = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal.copy()))
+    total, ends = STAGED_BASELINE[task]
+    assert sum(map(sum, rewards)) == pytest.approx(total, abs=1e-2)
+    assert [phase[-1] for phase in rewards] == pytest.approx(ends, abs=1e-3)
+
+
+@pytest.mark.parametrize('task', STACK_TASKS)
+@pytest.mark.parametrize('num_distractors', range(5))
+def test_stack_shaped_ids(task, num_distractors):
+    for reward_type in ['Sparse', 'Dense', 'Staged', 'ManiSkill', 'Shaped']:
+        env_id = f'Stack{task}_{num_distractors}Distractors_{reward_type}-v1'
+        spec = gym.spec(env_id) if hasattr(gym, 'spec') else gym.envs.registry.spec(env_id)  # gym 0.26 / 0.17
+        kwargs = spec.kwargs if hasattr(spec, 'kwargs') else spec._kwargs
+        assert kwargs['reward_type'] == reward_type and kwargs['task'] == task
+        assert spec.max_episode_steps == 100
+
+
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_shaped_reward(task):
+    """Every phase of a scripted stack raises the Shaped reward; the grasped stage has no plateau."""
+    env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=1)
+    env.reset()
+    rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal.copy()))
+    for reward, info in zip(sum(rewards, []), sum(infos, [])):
+        assert 0.0 <= reward <= 1.0
+        if info['success']:
+            assert reward == 1.0
+        elif info['on_base'] and info['base_resting'] and env.base_name in info['object_contacts'] \
+                and not info['grasped']:
+            assert reward == 0.9
+        elif info['grasped']:
+            assert 0.25 <= reward <= 0.6
+        else:  # Reaching; or released over the base and not yet resting on it: as held.
+            assert reward <= 0.15 or 0.25 <= reward <= 0.6
+    approach, down, grasp, lift, carry, lower, release, retreat = rewards
+    assert down[-1] > approach[0]  # Closer to the block.
+    assert grasp[-1] == pytest.approx(0.25, abs=0.01)  # Grasped, still on the table.
+    assert lift[-1] > grasp[-1] + 0.1 and carry[-1] > lift[-1] and lower[-1] > carry[-1]
+    assert 0.55 < lower[-1] <= 0.6  # Held over the base's centre (the script places it within about 5 mm).
+    assert min(release + retreat) >= 0.9 and retreat[-1] == 1.0
+    # No plateau: every grasped step of the lift pays for the height it reached.
+    stacked = 2 * env.object_size * env.tower_height
+    for r, i in zip(lift, infos[3]):
+        assert not i['grasped'] or r >= grasp[-1] + 0.1 * min(i['object_lift'] / stacked, 1.0) - 0.01
+    # A 1 cm lift already pays.
+    first_cm = next(r for r, i in zip(lift, infos[3]) if i['grasped'] and i['object_lift'] >= 0.01)
+    assert first_cm > grasp[-1] + 0.005
+
+
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_shaped_reward_matches_the_state_at_every_step(task):
+    env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=1)
+    env.reset()
+    for pos, gripper, steps in stack_plan(site(env, 'object0'), env.goal.copy()):
+        for _ in range(steps):
+            _, reward, _, _ = env.step(move_towards(env, np.asarray(pos), gripper))
+            assert reward == pytest.approx(env.shaped_reward(), abs=1e-12)
+
+
+@pytest.mark.parametrize('task', ['Onto1Fixed', 'Onto2Fixed', 'Onto1'])
+def test_stack_shaped_reward_reads_the_stack_state(task, monkeypatch):
+    """The state passed to shaped_stack_reward: lift as a fraction of the stacked height (two block heights for
+    Onto2), the horizontal distance to the base and the height above the stacked position."""
+    env = make(f'Stack{task}_0Distractors_Shaped-v1')
+    env.reset()
+    calls = []
+    monkeypatch.setattr(multi_object_fetch.env, 'shaped_stack_reward', lambda **state: calls.append(state) or 0.5)
+    side, base = 2 * env.object_size, site(env, env.base_name)
+    for level in [0.0, 0.5, 1.0, 2.0, 3.0]:
+        set_object(env, 'object0', base + [0.2, 0.0, side * (level - env.tower_height + 1)])  # level blocks up
+        assert env.shaped_reward() == 0.5
+        state = calls[-1]
+        assert state['lift'] == pytest.approx(level / env.tower_height, abs=1e-6)
+        assert state['xy_dist'] == pytest.approx(0.2, abs=1e-6)
+        assert state['height'] == pytest.approx(side * (level - env.tower_height), abs=1e-6)
+        assert state['grip_dist'] == pytest.approx(np.linalg.norm(site(env, 'object0') - site(env, 'robot0:grip')))
+        assert state['carry_range'] == pytest.approx(2 * np.sqrt(2) * env.obj_range)
+        assert state['centre_radius'] == pytest.approx(env.SHAPED_CENTRE_FRACTION * env.object_size)
+        assert not (state['placed'] or state['released_on_base'] or state['grasped'])
+
+
+def test_stack_shaped_reward_of_a_block_set_on_the_base():
+    """At rest on the base: 1. Just above it, not touching (falling onto it): as held there, not the release's 0.9."""
+    env = make('StackOnto1Fixed_0Distractors_Shaped-v1')
+    env.reset()
+    side = 2 * env.object_size
+    env._set_object_xy('object1', [1.3, 0.75])
+    env._set_object_xy('object0', [1.3, 1.0])
+    base = site(env, 'object1')
+    away = base + [0, -0.25, 0.3]
+    for _ in range(15):
+        env.step(move_towards(env, away, 0.0))
+    set_object(env, 'object0', base + [0, 0, side + 0.005])
+    info = env.stack_info()
+    assert info['on_base'] and 'object1' not in env._object0_contacts()
+    assert 0.55 < env.shaped_reward() < 0.6
+    for _ in range(25):
+        _, reward, done, info = env.step(move_towards(env, away, 0.0))
+    assert info['success'] and reward == 1.0 and not done
+
+
+def test_stack_shaped_reward_near_the_edge_is_not_a_release():
+    """Touching the base past the safe radius (about to tip off): neither the release's 0.9 nor the held value."""
+    env = make('StackOnto1Fixed_0Distractors_Shaped-v1')
+    env.reset()
+    env._set_object_xy('object1', [1.3, 0.75])
+    env._set_object_xy('object0', [1.3, 1.0])
+    base = site(env, 'object1')
+    for _ in range(15):
+        env.step(move_towards(env, base + [0, -0.25, 0.3], 0.0))
+    set_object(env, 'object0', base + [0.05, 0.0, 2 * env.object_size])
+    env.sim.step()  # Contacts.
+    state = env.stack_info()
+    assert state['on_base'] and state['base_resting'] and 'object1' in env._object0_contacts()
+    assert env.shaped_reward() <= 0.15
+
+
+def test_stack_shaped_reward_on_a_distractor_is_not_a_release():
+    env = make('StackOnto1Fixed_1Distractors_Shaped-v1')
+    env.reset()
+    env._set_object_xy('object1', [1.3, 0.6])
+    env._set_object_xy('object2', [1.3, 0.85])
+    env._set_object_xy('object0', [1.3, 1.0])
+    away = site(env, 'object2') + [0.2, 0, 0.3]
+    for _ in range(15):
+        env.step(move_towards(env, away, 0.0))
+    set_object(env, 'object0', site(env, 'object2') + [0, 0, 2 * env.object_size + 0.001])
+    for _ in range(25):
+        _, reward, done, info = env.step(move_towards(env, away, 0.0))
+    assert 'object2' in info['object_contacts'] and not info['on_base'] and reward <= 0.15
+
+
+def test_stack_shaped_reward_on_a_knocked_apart_tower_is_not_a_release():
+    env = make('StackOnto2_0Distractors_Shaped-v1')
+    env.reset()
+    env._set_object_xy('object1', [1.3, 0.65])
+    env._set_object_xy('object2', [1.3, 0.85])
+    env._set_object_xy('object0', [1.3, 0.85], level=1)
+    for _ in range(25):
+        _, reward, done, info = env.step(np.zeros(4))
+    assert info['on_base'] and not info['base_resting'] and not done and reward <= 0.15
+
+
+def test_stack_shaped_dropped_block_ends_episode():
+    env = make('StackOnto1_1Distractors_Shaped-v1')
+    env.reset()
+    set_object(env, 'object0', [1.3, 0.25, env.height_offset - 0.2])
+    _, reward, done, info = env.step(np.zeros(4))
+    assert done and info['dropped'] and not info['success'] and 0.0 <= reward <= 0.15
+
+
+def test_stack_shaped_unstable_step(monkeypatch):
+    env = make('StackOnto1Fixed_2Distractors_Shaped-v1')
+    env.reset()
+    env.step(np.zeros(4))
+
+    def explode(self, action):
+        raise MujocoException('forced instability')
+
+    monkeypatch.setattr(fetch_env.FetchEnv, 'step', explode)
+    _, reward, done, info = env.step(np.zeros(4))
+    assert done and reward == 0.0 and info['unstable'] and not info['success']
+
+
 def site_objects(env):
     """(color index, shape index, position, bounding radius) of target0, then each distractor."""
     objects = []

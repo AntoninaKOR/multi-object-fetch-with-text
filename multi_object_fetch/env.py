@@ -879,6 +879,10 @@ class StackEnv(ManipulateEnv):
     TOWER_HEIGHTS = {'Onto1': 1, 'Onto1Fixed': 1, 'Onto2': 2, 'Onto2Fixed': 2}
     ON_TOP_TOLERANCE = 0.01  # object0 sits one block height (2 * object_size) above the base, within this.
     TOWER_GRIPPER_CLEARANCE = 0.12  # A tower of 2+ blocks starts at least this far (xy) from the gripper.
+    # Shaped reward: a block released this far (a fraction of object_size) from the base's centre stays on it
+    # (measured with object_size 4.5 cm: along a side it stays up to 4.22 cm and tips off from 4.31 cm; along the
+    # diagonal it stays at 5.4 cm).
+    SHAPED_CENTRE_FRACTION = 0.9
 
     @property
     def tower_height(self):
@@ -1004,6 +1008,8 @@ class StackEnv(ManipulateEnv):
             return self.staged_reward()
         if self.reward_type == 'ManiSkill':
             return self.maniskill_reward()
+        if self.reward_type == 'Shaped':
+            return self.shaped_reward()
         # Dense: 1 once placed; until then at most 0.9, so holding object0 on the base is worth less than letting go.
         if self.success():
             return 1.0
@@ -1036,6 +1042,31 @@ class StackEnv(ManipulateEnv):
             if xy_dist < np.sqrt(2) * self.object_size:
                 reward += 0.1 * (1 - np.tanh(10 * max(height, 0.0)))
         return reward
+
+    def shaped_reward(self):
+        """Reward type Shaped (see shaped_stack_reward), from object0's place relative to the table, the base and the
+        gripper. Lift is a fraction of the stacked height (the tower's height), carry is measured over the workspace's
+        diagonal (2 * sqrt(2) * obj_range) and the top face's safe radius is SHAPED_CENTRE_FRACTION * object_size.
+        Released on the base: on it within the safe radius (a block released nearer the edge tips off), touching it,
+        the tower standing and object0 not grasped (placed also needs it still)."""
+        state = self.stack_info()
+        object_pos = np.squeeze(self.sim.data.get_site_xpos('object0')).copy()
+        offset = object_pos - np.squeeze(self.sim.data.get_site_xpos(self.base_name)).copy()
+        grip_pos = np.squeeze(self.sim.data.get_site_xpos('robot0:grip')).copy()
+        xy_dist = float(np.linalg.norm(offset[:2]))
+        centre_radius = self.SHAPED_CENTRE_FRACTION * self.object_size
+        return shaped_stack_reward(
+            placed=state["placed"],
+            released_on_base=(state["on_base"] and xy_dist < centre_radius and state["base_resting"]
+                              and not state["grasped"] and self.base_name in self._object0_contacts()),
+            grasped=state["grasped"],
+            grip_dist=float(np.linalg.norm(object_pos - grip_pos)),
+            lift=float((object_pos[2] - self.height_offset) / (2 * self.object_size * self.tower_height)),
+            xy_dist=xy_dist,
+            height=float(offset[2] - 2 * self.object_size),
+            carry_range=2 * np.sqrt(2) * self.obj_range,
+            centre_radius=centre_radius,
+        )
 
     FINGER_JOINTS = ('robot0:l_gripper_finger_joint', 'robot0:r_gripper_finger_joint')
 
