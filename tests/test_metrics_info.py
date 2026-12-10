@@ -753,6 +753,113 @@ def test_stack_shaped_unstable_step(monkeypatch):
     assert done and reward == 0.0 and info['unstable'] and not info['success']
 
 
+def compact_stack_plan(obj, goal, hold_on_base=False):
+    """stack_plan's waypoints in one 100-step episode; with hold_on_base the block is held on the base to the end."""
+    (approach, _, _), (down, _, _), (close, _, _), (lift, _, _), (above, _, _), (lower, _, _), (release, _, _), \
+        (retreat, _, _) = stack_plan(obj, goal)
+    if hold_on_base:
+        return [(approach, 1.0, 10), (down, 1.0, 10), (close, -1.0, 6), (lift, -1.0, 10), (above, -1.0, 20),
+                (lower, -1.0, 44)]
+    return [(approach, 1.0, 10), (down, 1.0, 10), (close, -1.0, 6), (lift, -1.0, 10), (above, -1.0, 20),
+            (lower, -1.0, 14), (release, 1.0, 8), (retreat, 1.0, 22)]
+
+
+@pytest.mark.parametrize('offset, stays', [(0.0, True), (0.02, True), (0.03, True), (0.05, False), (0.055, False)])
+def test_stack_shaped_release_at_an_offset(offset, stays):
+    """Released within the safe radius the block is placed (1); released past it, it tips off and the reward falls
+    below what holding it paid."""
+    env = make('StackOnto1Fixed_0Distractors_Shaped-v1', seed=0)
+    env.reset()
+    goal = env.goal.copy() + [offset, 0.0, 0.0]
+    rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), goal))
+    held = rewards[5][-1]
+    assert infos[5][-1]['grasped'] and infos[5][-1]['on_base']
+    if stays:
+        assert infos[-1][-1]['success'] and rewards[-1][-1] == 1.0
+        assert min(rewards[6] + rewards[7]) >= held - 0.01  # Letting go never pays less than holding.
+    else:
+        assert not infos[-1][-1]['on_base'] and rewards[-1][-1] < held
+        assert held < 0.5  # Holding where a release tips the block pays little seat credit.
+
+
+def test_stack_shaped_holding_pays_most_over_the_centre():
+    """Over the safe part of the top face, the held value falls with the offset; past it, it is lower still."""
+    held = []
+    for offset in [0.0, 0.01, 0.02, 0.03, 0.04, 0.055]:
+        env = make('StackOnto1Fixed_0Distractors_Shaped-v1', seed=0)
+        env.reset()
+        rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal + [offset, 0.0, 0.0]))
+        assert infos[5][-1]['grasped'] and infos[5][-1]['on_base']
+        held.append(rewards[5][-1])
+    assert all(later < earlier for earlier, later in zip(held[:5], held[1:5])), held
+    assert held[5] < held[4], held
+
+
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_shaped_reward_never_drops_while_carrying(task):
+    """Step by step, from the lift to the lowering onto the base, the reward does not drop (beyond the jitter of a
+    block in the fingers); no step after the release pays less than the best held one."""
+    env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=1)
+    env.reset()
+    rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal.copy()))
+    carried = rewards[3] + rewards[4] + rewards[5]
+    assert all(i['grasped'] for i in infos[3] + infos[4] + infos[5])
+    drops = [earlier - later for earlier, later in zip(carried, carried[1:])]
+    assert max(drops) < 5e-3, max(drops)
+    assert min(rewards[6] + rewards[7]) >= max(carried) - 0.01
+
+
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_shaped_episode_returns_are_ordered(task):
+    """Over a 100-step episode: reaching < grasping and holding < lifting and holding < holding on the base
+    < stacking and releasing."""
+    def episode_return(plan_of):
+        env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=1)
+        env.reset()
+        plan = plan_of(site(env, 'object0'), env.goal.copy())
+        assert sum(steps for _, _, steps in plan) == 100
+        rewards, infos = run_stack_phases(env, plan)
+        return sum(map(sum, rewards)), infos[-1][-1]
+
+    def approach(obj, goal):  # stack_plan's: at the goal height, so that the gripper does not sweep a tower over.
+        return compact_stack_plan(obj, goal)[0][0]
+
+    reach, _ = episode_return(lambda obj, goal: [(approach(obj, goal), 1.0, 10), (obj, 1.0, 90)])
+    grasp, grasp_end = episode_return(lambda obj, goal: [(approach(obj, goal), 1.0, 10), (obj, 1.0, 10),
+                                                         (obj, -1.0, 80)])
+    lift, lift_end = episode_return(lambda obj, goal: compact_stack_plan(obj, goal)[:3]
+                                    + [(compact_stack_plan(obj, goal)[3][0], -1.0, 74)])
+    hold, hold_end = episode_return(lambda obj, goal: compact_stack_plan(obj, goal, hold_on_base=True))
+    stack, stack_end = episode_return(compact_stack_plan)
+    assert grasp_end['grasped'] and lift_end['held'] and hold_end['on_base'] and hold_end['grasped']
+    assert stack_end['success']
+    assert reach < grasp < lift < hold < stack, (reach, grasp, lift, hold, stack)
+
+
+@pytest.mark.parametrize('task', ['Onto1', 'Onto2Fixed'])
+def test_stack_shaped_random_actions(task):
+    env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=3)
+    env.action_space.seed(3)
+    for _ in range(3):
+        env.reset()
+        for _ in range(100):
+            _, reward, done, info = env.step(env.action_space.sample())
+            if info['unstable']:
+                assert reward == 0.0 and done
+                break
+            assert 0.0 <= reward <= 1.0
+            if info['success']:
+                assert reward == 1.0
+            elif info['grasped']:
+                assert 0.25 <= reward <= 0.6
+            elif reward == 0.9:
+                assert info['on_base'] and info['base_resting'] and env.base_name in info['object_contacts']
+            else:
+                assert reward <= 0.6
+            if done:
+                break
+
+
 def site_objects(env):
     """(color index, shape index, position, bounding radius) of target0, then each distractor."""
     objects = []
