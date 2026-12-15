@@ -598,7 +598,7 @@ def test_stack_staged_reward_is_unchanged(task):
 @pytest.mark.parametrize('task', STACK_TASKS)
 @pytest.mark.parametrize('num_distractors', range(5))
 def test_stack_shaped_ids(task, num_distractors):
-    for reward_type in ['Sparse', 'Dense', 'Staged', 'ManiSkill', 'Shaped']:
+    for reward_type in ['Sparse', 'Dense', 'Staged', 'ManiSkill', 'Shaped', 'LiftRamp']:
         env_id = f'Stack{task}_{num_distractors}Distractors_{reward_type}-v1'
         spec = gym.spec(env_id) if hasattr(gym, 'spec') else gym.envs.registry.spec(env_id)  # gym 0.26 / 0.17
         kwargs = spec.kwargs if hasattr(spec, 'kwargs') else spec._kwargs
@@ -638,14 +638,15 @@ def test_stack_shaped_reward(task):
     assert first_cm > grasp[-1] + 0.005
 
 
+@pytest.mark.parametrize('reward_type, method', [('Shaped', 'shaped_reward'), ('LiftRamp', 'lift_ramp_reward')])
 @pytest.mark.parametrize('task', STACK_TASKS)
-def test_stack_shaped_reward_matches_the_state_at_every_step(task):
-    env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=1)
+def test_stack_shaped_reward_matches_the_state_at_every_step(task, reward_type, method):
+    env = make(f'Stack{task}_2Distractors_{reward_type}-v1', seed=1)
     env.reset()
     for pos, gripper, steps in stack_plan(site(env, 'object0'), env.goal.copy()):
         for _ in range(steps):
             _, reward, _, _ = env.step(move_towards(env, np.asarray(pos), gripper))
-            assert reward == pytest.approx(env.shaped_reward(), abs=1e-12)
+            assert reward == pytest.approx(getattr(env, method)(), abs=1e-12)
 
 
 @pytest.mark.parametrize('task', ['Onto1Fixed', 'Onto2Fixed', 'Onto1'])
@@ -795,11 +796,12 @@ def test_stack_shaped_holding_pays_most_over_the_centre():
     assert held[5] < held[4], held
 
 
+@pytest.mark.parametrize('reward_type', ['Shaped', 'LiftRamp'])
 @pytest.mark.parametrize('task', STACK_TASKS)
-def test_stack_shaped_reward_never_drops_while_carrying(task):
+def test_stack_shaped_reward_never_drops_while_carrying(task, reward_type):
     """Step by step, from the lift to the lowering onto the base, the reward does not drop (beyond the jitter of a
     block in the fingers); no step after the release pays less than the best held one."""
-    env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=1)
+    env = make(f'Stack{task}_2Distractors_{reward_type}-v1', seed=1)
     env.reset()
     rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal.copy()))
     carried = rewards[3] + rewards[4] + rewards[5]
@@ -809,12 +811,13 @@ def test_stack_shaped_reward_never_drops_while_carrying(task):
     assert min(rewards[6] + rewards[7]) >= max(carried) - 0.01
 
 
+@pytest.mark.parametrize('reward_type', ['Shaped', 'LiftRamp'])
 @pytest.mark.parametrize('task', STACK_TASKS)
-def test_stack_shaped_episode_returns_are_ordered(task):
+def test_stack_shaped_episode_returns_are_ordered(task, reward_type):
     """Over a 100-step episode: reaching < grasping and holding < lifting and holding < holding on the base
     < stacking and releasing."""
     def episode_return(plan_of):
-        env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=1)
+        env = make(f'Stack{task}_2Distractors_{reward_type}-v1', seed=1)
         env.reset()
         plan = plan_of(site(env, 'object0'), env.goal.copy())
         assert sum(steps for _, _, steps in plan) == 100
@@ -836,9 +839,10 @@ def test_stack_shaped_episode_returns_are_ordered(task):
     assert reach < grasp < lift < hold < stack, (reach, grasp, lift, hold, stack)
 
 
+@pytest.mark.parametrize('reward_type, grasped_floor', [('Shaped', 0.25), ('LiftRamp', 0.15)])
 @pytest.mark.parametrize('task', ['Onto1', 'Onto2Fixed'])
-def test_stack_shaped_random_actions(task):
-    env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=3)
+def test_stack_shaped_random_actions(task, reward_type, grasped_floor):
+    env = make(f'Stack{task}_2Distractors_{reward_type}-v1', seed=3)
     env.action_space.seed(3)
     for _ in range(3):
         env.reset()
@@ -851,13 +855,101 @@ def test_stack_shaped_random_actions(task):
             if info['success']:
                 assert reward == 1.0
             elif info['grasped']:
-                assert 0.25 <= reward <= 0.6
+                assert grasped_floor <= reward <= 0.6
             elif reward == 0.9:
                 assert info['on_base'] and info['base_resting'] and env.base_name in info['object_contacts']
             else:
                 assert reward <= 0.6
             if done:
                 break
+
+
+# ---------------------------------------------------------------------------------------------- LiftRamp reward
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_lift_ramp_reward(task):
+    """A scripted stack under LiftRamp: grasping on the table pays 0.15, the first 3 cm of lift raise it to 0.4,
+    carrying and lowering onto the base to nearly 0.6, the release to 0.9 and the placed block to 1."""
+    env = make(f'Stack{task}_2Distractors_LiftRamp-v1', seed=1)
+    env.reset()
+    rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal.copy()))
+    for reward, info in zip(sum(rewards, []), sum(infos, [])):
+        assert 0.0 <= reward <= 1.0
+        if info['success']:
+            assert reward == 1.0
+        elif info['on_base'] and info['base_resting'] and env.base_name in info['object_contacts'] \
+                and not info['grasped']:
+            assert reward == 0.9
+        elif info['grasped']:
+            assert 0.15 <= reward <= 0.6
+        else:  # Reaching; or released over the base and not yet resting on it: as held.
+            assert reward <= 0.1 or 0.15 <= reward <= 0.6
+    approach, down, grasp, lift, carry, lower, release, retreat = rewards
+    assert down[-1] > approach[0]  # Closer to the block.
+    assert grasp[-1] == pytest.approx(0.15, abs=0.02)  # Grasped, still on the table.
+    # Every grasped step of the lift pays the ramp for the height it reached (3 cm: the whole ramp).
+    for r, i in zip(lift, infos[3]):
+        assert not i['grasped'] or r >= 0.15 + 0.25 * min(max(i['object_lift'], 0.0) / 0.03, 1.0) - 0.01
+    assert lift[-1] >= 0.4 and carry[-1] > lift[-1] and lower[-1] > carry[-1]
+    assert 0.55 < lower[-1] <= 0.6  # Held over the base's centre (the script places it within about 5 mm).
+    assert min(release + retreat) >= 0.9 and retreat[-1] == 1.0
+
+
+@pytest.mark.parametrize('task', ['Onto1Fixed', 'Onto2Fixed', 'Onto1'])
+def test_stack_lift_ramp_reward_reads_the_stack_state(task, monkeypatch):
+    """The state passed to lift_ramp_stack_reward: Shaped's, plus the block's height above its resting height on the
+    table in metres (lift_height), whatever the tower's height."""
+    env = make(f'Stack{task}_0Distractors_LiftRamp-v1')
+    env.reset()
+    shaped, ramp = [], []
+    monkeypatch.setattr(multi_object_fetch.env, 'shaped_stack_reward', lambda **state: shaped.append(state) or 0.5)
+    monkeypatch.setattr(multi_object_fetch.env, 'lift_ramp_stack_reward', lambda **state: ramp.append(state) or 0.5)
+    side, base = 2 * env.object_size, site(env, env.base_name)
+    for level in [0.0, 0.5, 1.0, 2.0, 3.0]:
+        set_object(env, 'object0', base + [0.2, 0.0, side * (level - env.tower_height + 1)])  # level blocks up
+        assert env.lift_ramp_reward() == 0.5 and env.shaped_reward() == 0.5
+        state = ramp[-1]
+        assert state.pop('lift_height') == pytest.approx(side * level, abs=1e-6)
+        assert state == pytest.approx(shaped[-1])
+
+
+def tilt_object0(env, angle, clearance):
+    """Rotate object0 about the x axis by angle, its lowest edge clearance above the table; return its centre's
+    height above its flat resting height."""
+    s = env.object_size
+    rise = s * (np.cos(angle) + np.sin(angle) - 1) + clearance
+    qpos = env.sim.data.get_joint_qpos('object0:joint').copy()
+    qpos[2] = env.height_offset + rise
+    qpos[3:] = [np.cos(angle / 2), np.sin(angle / 2), 0, 0]
+    env.sim.data.set_joint_qpos('object0:joint', qpos)
+    env.sim.forward()
+    return rise
+
+
+@pytest.mark.parametrize('angle', [0.0, np.pi / 12, np.pi / 4])
+@pytest.mark.parametrize('clearance', [0.0, 0.01, 0.02])
+def test_stack_lift_ramp_pays_the_lowest_point_s_clearance(angle, clearance, monkeypatch):
+    """lift_height is the clearance of the block's lowest point above the table: a block tipped onto an edge on the
+    table (its centre up to 1.9 cm higher) earns no ramp; Shaped's lift still reads the centre."""
+    env = make('StackOnto1Fixed_0Distractors_LiftRamp-v1')
+    env.reset()
+    env._set_object_xy('object0', [1.3, 1.0])
+    states = []
+    monkeypatch.setattr(multi_object_fetch.env, 'lift_ramp_stack_reward', lambda **state: states.append(state) or 0.5)
+    rise = tilt_object0(env, angle, clearance)
+    env.lift_ramp_reward()
+    assert states[-1]['lift_height'] == pytest.approx(clearance, abs=1e-6)
+    assert states[-1]['lift'] == pytest.approx(rise / (2 * env.object_size), abs=1e-6)
+
+
+def test_stack_lift_ramp_tipped_block_on_the_table_pays_as_grasped_on_the_table():
+    env = make('StackOnto1Fixed_0Distractors_LiftRamp-v1')
+    env.reset()
+    env._set_object_xy('object0', [1.3, 1.0])
+    tilt_object0(env, np.pi / 4, 0.0)
+    state = env._shaped_state()
+    assert state['lift_height'] == pytest.approx(0.0, abs=1e-6)
+    tipped = multi_object_fetch.env.lift_ramp_stack_reward(**{**state, 'grasped': True})
+    assert tipped < multi_object_fetch.env.LIFT_RAMP_GRASPED + 0.01  # The ramp pays nothing; carry credit is tiny.
 
 
 def site_objects(env):

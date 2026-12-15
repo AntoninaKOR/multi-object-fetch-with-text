@@ -37,6 +37,14 @@ SHAPED_SEAT = 0.1
 SHAPED_OVER_TOLERANCE = 0.01  # m: a released block this far below the stacked height, over the top face, still counts.
 SHAPED_OVER_LIFT = 0.8  # ... if it is also this high (a fraction of the stacked height): not on a knocked-over base.
 
+# Stages of the Stack tasks' LiftRamp reward (see lift_ramp_stack_reward); placed and released as in Shaped.
+LIFT_RAMP_REACH = 0.1  # Most for reaching the block.
+LIFT_RAMP_GRASPED = 0.15  # Grasped on the table, then up to LIFT_RAMP_LIFT + LIFT_RAMP_CARRY + LIFT_RAMP_SEAT more.
+LIFT_RAMP_LIFT = 0.25  # Paid over the first LIFT_RAMP_HEIGHT of lift.
+LIFT_RAMP_HEIGHT = 0.03  # m
+LIFT_RAMP_CARRY = 0.1
+LIFT_RAMP_SEAT = 0.1
+
 
 def shaped_stack_reward(placed: bool, released_on_base: bool, grasped: bool, grip_dist: float, lift: float,
                         xy_dist: float, height: float, carry_range: float, centre_radius: float) -> float:
@@ -56,20 +64,59 @@ def shaped_stack_reward(placed: bool, released_on_base: bool, grasped: bool, gri
     Otherwise: up to 0.15 for reaching, 0.15 * (1 - tanh(5 * grip_dist)).
     A held block earns at most 0.6, so releasing it on the base pays 0.3 more.
     """
-    if not (carry_range > 0 and centre_radius > 0):
-        raise ValueError(f"carry_range and centre_radius must be positive, got {carry_range}, {centre_radius}")
+    _check_ranges(carry_range, centre_radius)
     if placed:
         return SHAPED_PLACED
     if released_on_base and not grasped:
         return SHAPED_RELEASED
+    carry = _carry_terms(grasped, lift, xy_dist, height, carry_range, centre_radius)
+    if carry is None:
+        return float(SHAPED_REACH * (1 - np.tanh(5 * max(grip_dist, 0.0))))
+    lift, near, centred, lowered = carry
+    return SHAPED_GRASPED + lift * (SHAPED_LIFT + SHAPED_CARRY * lift * near + SHAPED_SEAT * centred * lowered)
+
+
+def lift_ramp_stack_reward(placed: bool, released_on_base: bool, grasped: bool, grip_dist: float, lift: float,
+                           lift_height: float, xy_dist: float, height: float, carry_range: float,
+                           centre_radius: float) -> float:
+    """The Stack tasks' LiftRamp reward: shaped_stack_reward's stages and terms, but grasping the block on the table
+    pays little and its first 3 cm of lift pay most, so a grasped block is worth lifting.
+
+    placed: 1. released_on_base: 0.9. Carried (as in shaped_stack_reward: grasped, or released over the base's top face):
+        0.15 + 0.25 * ramp + 0.1 * lift**2 * near + 0.1 * lift * centred * lowered, at most 0.6, where
+        ramp = lift_height / 0.03 m (clipped to [0, 1]), lift_height the clearance of the block's lowest point above
+        the table in metres, whatever the tower's height (a block tipped onto an edge on the table has none); lift, near, centred and lowered as in shaped_stack_reward
+        (near is linear in the distance: carrying pays the same per centimetre far from the base as near it).
+    Otherwise: up to 0.1 for reaching, 0.1 * (1 - tanh(5 * grip_dist)).
+    """
+    _check_ranges(carry_range, centre_radius)
+    if placed:
+        return SHAPED_PLACED
+    if released_on_base and not grasped:
+        return SHAPED_RELEASED
+    carry = _carry_terms(grasped, lift, xy_dist, height, carry_range, centre_radius)
+    if carry is None:
+        return float(LIFT_RAMP_REACH * (1 - np.tanh(5 * max(grip_dist, 0.0))))
+    lift, near, centred, lowered = carry
+    ramp = float(np.clip(lift_height / LIFT_RAMP_HEIGHT, 0.0, 1.0))
+    return LIFT_RAMP_GRASPED + LIFT_RAMP_LIFT * ramp + lift * (LIFT_RAMP_CARRY * lift * near
+                                                             + LIFT_RAMP_SEAT * centred * lowered)
+
+
+def _check_ranges(carry_range: float, centre_radius: float) -> None:
+    if not (carry_range > 0 and centre_radius > 0):
+        raise ValueError(f"carry_range and centre_radius must be positive, got {carry_range}, {centre_radius}")
+
+
+def _carry_terms(grasped: bool, lift: float, xy_dist: float, height: float, carry_range: float,
+                 centre_radius: float) -> Optional[Tuple[float, float, float, float]]:
+    """shaped_stack_reward's clipped (lift, near, centred, lowered) if the block is carried (grasped, or released over
+    the base's top face, high enough); None if not."""
     over_base = xy_dist < centre_radius and height > -SHAPED_OVER_TOLERANCE and lift >= SHAPED_OVER_LIFT
     if not (grasped or over_base):
-        return float(SHAPED_REACH * (1 - np.tanh(5 * max(grip_dist, 0.0))))
-    lift = float(np.clip(lift, 0.0, 1.0))
-    near = float(np.clip(1 - xy_dist / carry_range, 0.0, 1.0))
-    centred = float(np.clip(1 - xy_dist / centre_radius, 0.0, 1.0))
-    lowered = float(1 - np.tanh(10 * max(height, 0.0)))
-    return SHAPED_GRASPED + lift * (SHAPED_LIFT + SHAPED_CARRY * lift * near + SHAPED_SEAT * centred * lowered)
+        return None
+    return (float(np.clip(lift, 0.0, 1.0)), float(np.clip(1 - xy_dist / carry_range, 0.0, 1.0)),
+            float(np.clip(1 - xy_dist / centre_radius, 0.0, 1.0)), float(1 - np.tanh(10 * max(height, 0.0))))
 
 
 def quat_mul(a, b) -> np.ndarray:
@@ -1010,6 +1057,8 @@ class StackEnv(ManipulateEnv):
             return self.maniskill_reward()
         if self.reward_type == 'Shaped':
             return self.shaped_reward()
+        if self.reward_type == 'LiftRamp':
+            return self.lift_ramp_reward()
         # Dense: 1 once placed; until then at most 0.9, so holding object0 on the base is worth less than letting go.
         if self.success():
             return 1.0
@@ -1049,19 +1098,36 @@ class StackEnv(ManipulateEnv):
         diagonal (2 * sqrt(2) * obj_range) and the top face's safe radius is SHAPED_CENTRE_FRACTION * object_size.
         Released on the base: on it within the safe radius (a block released nearer the edge tips off), touching it,
         the tower standing and object0 not grasped (placed also needs it still)."""
+        state = self._shaped_state()
+        del state["lift_height"]
+        return shaped_stack_reward(**state)
+
+    def lift_ramp_reward(self):
+        """Reward type LiftRamp (see lift_ramp_stack_reward): shaped_reward's state, plus the clearance of object0's
+        lowest point above the table in metres."""
+        return lift_ramp_stack_reward(**self._shaped_state())
+
+    def _shaped_state(self):
+        """The arguments of lift_ramp_stack_reward (shaped_stack_reward's and lift_height), read from the simulation."""
         state = self.stack_info()
         object_pos = np.squeeze(self.sim.data.get_site_xpos('object0')).copy()
         offset = object_pos - np.squeeze(self.sim.data.get_site_xpos(self.base_name)).copy()
         grip_pos = np.squeeze(self.sim.data.get_site_xpos('robot0:grip')).copy()
         xy_dist = float(np.linalg.norm(offset[:2]))
         centre_radius = self.SHAPED_CENTRE_FRACTION * self.object_size
-        return shaped_stack_reward(
+        model, data = self.sim.model, self.sim.data
+        obj = model.geom_name2id('object0')
+        size = model.geom_size[obj]
+        # The lowest point's height minus its height when the block rests flat on the table.
+        lowest = data.geom_xpos[obj][2] - self._half_extent(size, data.geom_xmat[obj], np.array([0.0, 0.0, 1.0]))
+        return dict(
             placed=state["placed"],
             released_on_base=(state["on_base"] and xy_dist < centre_radius and state["base_resting"]
                               and not state["grasped"] and self.base_name in self._object0_contacts()),
             grasped=state["grasped"],
             grip_dist=float(np.linalg.norm(object_pos - grip_pos)),
             lift=float((object_pos[2] - self.height_offset) / (2 * self.object_size * self.tower_height)),
+            lift_height=float(lowest - (self.height_offset - size[2])),
             xy_dist=xy_dist,
             height=float(offset[2] - 2 * self.object_size),
             carry_range=2 * np.sqrt(2) * self.obj_range,
