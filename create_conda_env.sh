@@ -1,42 +1,17 @@
 #!/bin/bash
+# Create the conda environment from environment.yml and install into it the MuJoCo 4.1
+# port of fetch-block-construction and this package (both in editable mode).
+#
+# The port of fetch-block-construction is not on GitHub: FBC_DIR names its checkout
+# (default: ../fetch-block-construction).
 
 CONDA_ENV_NAME=$(head -1 ./environment.yml | cut -f2 -d' ')
-MUJOCO_PATH="$HOME/.mujoco/mujoco210"
-MUJOCO_LD_PATHS=("$HOME/.mujoco/mujoco210/bin" "/usr/lib/nvidia")
+FBC_DIR="${FBC_DIR:-../fetch-block-construction}"
 
-# Check if MuJoCo is installed.
-if [ ! -d $MUJOCO_PATH ]; then
-    echo "MuJoCo installation not found. Installing MuJoCo 2.1.0."
-    wget "https://github.com/deepmind/mujoco/releases/download/2.1.0/mujoco210-linux-x86_64.tar.gz"
-    mkdir -p "$HOME/.mujoco"
-    tar -xf mujoco210-linux-x86_64.tar.gz -C "$HOME/.mujoco"
-    rm mujoco210-linux-x86_64.tar.gz
+if [ ! -f "$FBC_DIR/setup.py" ]; then
+    echo "fetch-block-construction not found in $FBC_DIR. Set FBC_DIR to its checkout."
+    exit 1
 fi
-
-# Check environment variables needed by MuJoCo.
-source $HOME/.bashrc
-ENVIRONMENT_VARIABLES_ADDED=false
-for path in "${MUJOCO_LD_PATHS[@]}"; do
-    if [[ -z "$LD_LIBRARY_PATH" ]] || [[ $LD_LIBRARY_PATH != *"$path"* ]]; then
-        if [ "$ENVIRONMENT_VARIABLES_ADDED" = false ]; then
-            echo "# >>> The following lines were added by multi-object-fetch/create_conda_env.sh >>>" >> $HOME/.bashrc
-            ENVIRONMENT_VARIABLES_ADDED=true
-        fi
-        echo "export LD_LIBRARY_PATH=\$LD_LIBRARY_PATH:$path" >> $HOME/.bashrc
-    fi
-done
-if [[ -z "$MUJOCO_PY_MUJOCO_PATH" ]] || [[ $MUJOCO_PY_MUJOCO_PATH != "$HOME/.mujoco/mujoco210" ]]; then
-    if [ "$ENVIRONMENT_VARIABLES_ADDED" = false ]; then
-            echo "# >>> The following lines were added by visual-block-builder/create_conda_env.sh >>>" >> $HOME/.bashrc
-            ENVIRONMENT_VARIABLES_ADDED=true
-    fi
-    echo "export MUJOCO_PY_MUJOCO_PATH=$HOME/.mujoco/mujoco210" >> $HOME/.bashrc
-fi
-
-if [ "$ENVIRONMENT_VARIABLES_ADDED"=true ]; then
-    echo "# <<< End of lines added by multi-object-fetch/create_conda_env.sh <<<" >> $HOME/.bashrc
-fi
-source $HOME/.bashrc
 
 # Source conda.
 CONDA_DIR="$(conda info --base)"
@@ -50,9 +25,6 @@ fi
 
 # Remove existing version of this environment.
 conda remove -y -n "${CONDA_ENV_NAME}" --all
-
-# Remove existing version of fetch-block-construction package.
-rm -rf ./src/fetch-block-construction
 
 # Create environment from YAML.
 conda env create -f ./environment.yml
@@ -68,5 +40,6 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# Install the Python package.
+# Install fetch-block-construction and the Python package.
+pip install -e "$FBC_DIR"
 pip install -e .

@@ -11,11 +11,33 @@ reasoning tasks (Red, Reddest, Odd, OddGroups).
 | **Pick**  |  <img style="width: 128px;" src="docs/images/PickRed.png">  |  <img style="width: 128px;" src="docs/images/PickReddest.png">   | <img style="width: 128px;" src="docs/images/PickOdd.png">  | <img style="width: 128px;" src="docs/images/PickOddGroups.png">  |
 
 ## Installation
-The easiest way to install is to use the provided `create_conda_env.sh` script. This creates a conda environment called `mof` with all the necessary dependencies, sets up MuJoCo and copies asset files.
+The environments run on the official MuJoCo Python bindings (`mujoco` 4.1) and on the MuJoCo 4.1 port of
+[fetch-block-construction](https://github.com/richardrl/fetch-block-construction), which keeps mujoco-py's
+`env.sim` interface. No MuJoCo binaries, licence key or `LD_LIBRARY_PATH` settings are needed. The port of
+fetch-block-construction is not on GitHub; check it out next to this repository (or set `FBC_DIR` to its checkout).
+
+The easiest way to install is to use the provided `create_conda_env.sh` script. This creates a conda environment called `mof` with all the necessary dependencies and installs both packages.
 ```
-./create_conda_env.sh
-source ~/.bashrc
+FBC_DIR=../fetch-block-construction ./create_conda_env.sh
 conda activate mof
+```
+
+On Linux without a display, rendering uses EGL (set `MUJOCO_GL` to choose another backend). Each environment
+writes its MJCF next to a copy of fetch-block-construction's assets in
+`~/.cache/multi_object_fetch/<fingerprint>/`; a new version of those assets gets a new copy.
+
+### Behaviour compared with mujoco-py 2.1
+The environments behave as they did on mujoco-py 2.1 / MuJoCo 2.1, within the measured differences listed in
+[tests/PARITY.md](tests/PARITY.md). MuJoCo 2.1 reported half the depth of face-to-face box contacts, so its blocks
+sat deeper in the table and in each other. By default this is not reproduced. Set
+`FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` to reproduce it, at a cost of roughly 2-3x slower environment steps.
+
+### Tests
+`tests/` compares the environments with golden data recorded under mujoco-py 2.1:
+```
+python -m pytest tests                                         # MuJoCo 4.1, box-box emulation off
+FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1 python -m pytest tests     # MuJoCo 4.1, emulation on
+python tests/parity_report.py --keys                           # deviation per probe
 ```
 
 ## Getting Started

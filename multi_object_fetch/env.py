@@ -8,23 +8,48 @@ from fetch_block_construction.envs.robotics import fetch_env
 from gym import utils as gym_utils
 from typing import Dict, Any
 from multi_object_fetch.assets.generate_multi_camera_xml import generate_multi_camera_xml
-from mujoco_py import functions
-from mujoco_py.generated import const
-from mujoco_py.modder import TextureModder
+from fetch_block_construction.envs.robotics.mujoco_compat import TextureModder
 from colormath.color_objects import sRGBColor, LabColor
 from colormath.color_conversions import convert_color
+import functools
+import hashlib
 import shutil
 import tempfile
 from pathlib import Path
 from importlib.resources import files
 
 
+@functools.lru_cache(maxsize=None)
+def _assets_fingerprint(source: Path) -> str:
+    """A hash of the asset files' paths and contents. Leaves out bytecode and the tmp*.xml
+    files that fetch-block-construction's own environments write there while loading."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in source.rglob("*") if p.is_file()):
+        relative = path.relative_to(source)
+        if "__pycache__" in relative.parts or (path.name.startswith("tmp") and path.suffix == ".xml"):
+            continue
+        digest.update(str(relative).encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()[:16]
+
+
 def prepare_fetch_assets() -> Path:
-    cache_dir = Path.home() / ".cache" / "multi_object_fetch"
-    fetch_assets_src = files("fetch_block_construction.envs.robotics") / "assets"
+    """A copy of fetch-block-construction's assets, next to which env XML can be written.
+
+    The copy lives in ~/.cache/multi_object_fetch/<fingerprint of the assets>, so another
+    version of fetch-block-construction (such as the mujoco-py 2.1 one, whose shared.xml
+    differs) gets its own copy instead of a stale one. It is copied to a temporary name and
+    renamed, so environments created in parallel never see a partial copy.
+    """
+    source = Path(str(files("fetch_block_construction.envs.robotics") / "assets"))
+    cache_dir = Path.home() / ".cache" / "multi_object_fetch" / _assets_fingerprint(source)
     if not (cache_dir / "fetch").is_dir():
         cache_dir.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(fetch_assets_src, cache_dir, dirs_exist_ok=True)
+        partial = Path(tempfile.mkdtemp(prefix=".partial-", dir=cache_dir.parent))
+        shutil.copytree(source, partial, dirs_exist_ok=True)
+        try:
+            partial.rename(cache_dir)
+        except OSError:  # another process finished its copy first
+            shutil.rmtree(partial, ignore_errors=True)
     return cache_dir
 
 
@@ -141,7 +166,6 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
     def render(self, mode='human', size=None):
         self._render_callback()
         size = size if size is not None else (self.width, self.height)
-        self._bind_offscreen_buffer()
         if mode == "seg":
             seg = self.sim.render(size[0], size[1], camera_name=self.viewpoint, segmentation=True)
             ids = seg[:, :, 1]
@@ -166,14 +190,6 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         else:
             # original image is upside-down, so flip it
             return self.sim.render(size[0], size[1], camera_name=self.viewpoint)[::-1, :, :].copy()
-
-    def _bind_offscreen_buffer(self):
-        # mujoco_py's EGL backend shares one OpenGL context among all simulations on a GPU, and MjSim.render draws into
-        # whichever framebuffer is bound: that of the last simulation rendered. Without binding this simulation's own
-        # buffer, its first frame after another environment rendered is its previous frame.
-        context = self.sim._render_context_offscreen
-        if context is not None:
-            functions.mjr_setBuffer(const.FB_OFFSCREEN, context.con)
 
     @abstractmethod
     def success(self) -> bool:

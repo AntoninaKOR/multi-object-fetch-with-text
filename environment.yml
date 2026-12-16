@@ -8,10 +8,8 @@ dependencies:
   - pip:
     - argparse
     - colormath
-    - cython<3
-    - git+https://github.com/maltemosbach/fetch-block-construction.git@master#egg=fetch_block_construction
     - gym<=0.17.3
-    - mujoco-py 
+    - mujoco>=4.1,<4.2
     - opencv-python
     - pynput
     - tabulate

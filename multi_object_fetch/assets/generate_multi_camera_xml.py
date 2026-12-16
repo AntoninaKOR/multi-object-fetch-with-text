@@ -25,7 +25,7 @@ base = '''
 
         <include file="{robot_file}.xml"></include>
 
-        <-- Add additional cameras -->
+        <!-- Add additional cameras -->
         <body name="frontview_camera_body" pos="0 0 0">
 				<camera euler="0. 1.0 1.571" fovy="60" name="frontview" pos="1.9 0.75 0.8"></camera>
 		</body>
