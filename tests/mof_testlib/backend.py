@@ -71,7 +71,7 @@ STATE_FIELDS = ("qpos", "qvel", "act", "ctrl", "mocap_pos", "mocap_quat",
 
 
 def boxbox_depth_emulated():
-    """Whether the port reproduces 2.1's half-depth box contacts (always true on 2.1)."""
+    """Whether the port reproduces 2.1's box-box contacts (always true on 2.1)."""
     return IS_REFERENCE or compat.EMULATE_MUJOCO21_BOXBOX_DEPTH
 
 

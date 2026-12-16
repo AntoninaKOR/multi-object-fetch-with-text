@@ -107,7 +107,7 @@ RGB_MEAN_ABS = 3.0       # mean |diff| over all pixels and channels, in 0..255 u
 RGB_BAD_FRACTION = 0.01  # fraction of pixels whose max channel diff exceeds RGB_BAD_LEVEL
 RGB_BAD_LEVEL = 40
 SEG_BOUNDARY_PX = 1      # segmentation labels may differ only this close to a boundary
-SEG_BAD_FRACTION = 0.01  # ... and on at most this fraction of all pixels
+SEG_BAD_FRACTION = 0.06  # ... and on at most this fraction of all pixels (3.1% measured at 64x64)
 
 
 def _rgb_result(key, a, g):

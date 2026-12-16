@@ -28,9 +28,11 @@ writes its MJCF next to a copy of fetch-block-construction's assets in
 
 ### Behaviour compared with mujoco-py 2.1
 The environments behave as they did on mujoco-py 2.1 / MuJoCo 2.1, within the measured differences listed in
-[tests/PARITY.md](tests/PARITY.md). MuJoCo 2.1 reported half the depth of face-to-face box contacts, so its blocks
-sat deeper in the table and in each other. By default this is not reproduced. Set
-`FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` to reproduce it, at a cost of roughly 2-3x slower environment steps.
+[tests/PARITY.md](tests/PARITY.md). MuJoCo 2.1's box-box collider reported half the depth of face-to-face
+contacts, so its blocks sat deeper in the table and in each other. By default this is not reproduced, and since
+the environments create their blocks inside each other, construction with several blocks then differs noticeably
+from 2.1. Set `FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` to reproduce 2.1's contacts, for example to evaluate
+policies trained with mujoco-py 2.1, at a cost of 2.5-4x slower Push and Pick steps.
 
 ### Tests
 `tests/` compares the environments with golden data recorded under mujoco-py 2.1:
