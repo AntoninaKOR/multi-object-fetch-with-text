@@ -18,6 +18,11 @@ Run `python tests/parity_report.py --keys` under either interpreter for the live
   `e1c7408` for alternating renders is no longer needed (`render_alternating` checks it).
 - The generated MJCF had `<-- Add additional cameras -->`, which MuJoCo 2.1's parser
   accepted and 4.1's rejects; it is now a comment.
+- Push and Pick (`ManipulateEnv`) take `zero_object_velocities`, on by default: a reset
+  starts the blocks at rest instead of with the velocities of the stored state (the
+  overlapping blocks pushed apart for 10 steps: up to 1.4 m/s with four distractors, a
+  jump of up to 7.5 mm in the first step on 2.1). The suite builds every Push and Pick env
+  with it off (`scenarios.PARITY_KWARGS`), as 2.1 behaved; `test_port.py` covers the default.
 - The asset cache is keyed by a fingerprint of fetch-block-construction's assets
   (`~/.cache/multi_object_fetch/<fingerprint>/`), so the 2.1 and 4.1 assets, which
   differ, no longer overwrite each other, and an updated fetch-block-construction gets a

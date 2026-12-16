@@ -34,6 +34,11 @@ the environments create their blocks inside each other, construction with severa
 from 2.1. Set `FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` to reproduce 2.1's contacts, for example to evaluate
 policies trained with mujoco-py 2.1, at a cost of 2.5-4x slower Push and Pick steps.
 
+One deliberate change: Push and Pick blocks start at rest after a reset. The state each reset restores is
+taken after the blocks, created inside each other, were pushed apart for 10 steps, and the original
+environments kept its block velocities (up to 1.4 m/s with four distractors), so blocks jumped by several
+millimetres in the first step. Pass `zero_object_velocities=False` to `gym.make` to keep them as 2.1 did.
+
 ### Tests
 `tests/` compares the environments with golden data recorded under mujoco-py 2.1:
 ```

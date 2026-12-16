@@ -1,7 +1,7 @@
 """Environment factories, open-loop action scripts and scripted controllers."""
 import numpy as np
 
-from mof_testlib import bootstrap  # noqa: F401
+from mof_testlib import backend, bootstrap  # noqa: F401
 import gym
 
 ENVIRONMENTS = ("Reach", "Push", "Pick")
@@ -19,12 +19,20 @@ def env_id(environment, task="Red", num_distractors=2, reward_type="Dense"):
     return f"{environment}{task}_{num_distractors}Distractors_{reward_type}-v1"
 
 
+# The port starts Push and Pick blocks at rest after a reset by default; 2.1's environments kept
+# the velocities of the stored state, and the goldens were recorded with them.
+PARITY_KWARGS = {} if backend.IS_REFERENCE else {"zero_object_velocities": False}
+
+
 def make(environment, task="Red", num_distractors=2, reward_type="Dense", /, **kwargs):
     """gym.make, so the TimeLimit wrapper and registered kwargs are exercised.
 
     Extra keyword arguments override the registered ones (gym passes them to the env),
     including ``task`` and ``num_distractors``: the id's own are positional only.
+    Push and Pick get ``PARITY_KWARGS`` unless the caller sets them.
     """
+    if environment != "Reach":
+        kwargs = {**PARITY_KWARGS, **kwargs}
     return gym.make(env_id(environment, task, num_distractors, reward_type), **kwargs)
 
 

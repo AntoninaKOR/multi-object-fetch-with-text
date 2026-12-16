@@ -362,8 +362,14 @@ class ManipulateEnv(MultiObjectFetchEnv):
     def __init__(self, initial_qpos: Dict[str, Any], obs_type: str = "dictstate", object_size: float = 0.045,
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
                  num_distractors: int = 1, reward_type: str = "Dense", task: str = "Red", width: int = 512,
-                 height: int = 512, target_in_the_air=True, block_gripper=False) -> None:
+                 height: int = 512, target_in_the_air=True, block_gripper=False,
+                 zero_object_velocities: bool = True) -> None:
+        """``zero_object_velocities``: start the blocks at rest after each reset. The state every reset
+        restores is the one after the blocks, created inside each other, were pushed apart for 10 steps,
+        and the original environments (mujoco-py 2.1) kept its block velocities, up to 1.4 m/s with
+        four distractors. False reproduces that."""
         super().__init__(initial_qpos, obs_type, object_size, target_size, robot_configuration, viewpoint)
+        self.zero_object_velocities = zero_object_velocities
         self.num_distractors = num_distractors
         self.num_blocks = num_distractors + 1
         self.object_names = ['object{}'.format(i) for i in range(self.num_blocks)]
@@ -384,7 +390,7 @@ class ManipulateEnv(MultiObjectFetchEnv):
             initial_qpos=initial_qpos, reward_type=reward_type, obs_type=obs_type, render_size=0)
         gym_utils.EzPickle.__init__(self, initial_qpos, obs_type, object_size, target_size, robot_configuration,
                                     viewpoint, num_distractors, reward_type, task, width, height, target_in_the_air,
-                                    block_gripper)
+                                    block_gripper, zero_object_velocities=zero_object_velocities)
         os.remove(MODEL_XML_PATH)
 
     def _reset_sim(self):
@@ -470,6 +476,10 @@ class ManipulateEnv(MultiObjectFetchEnv):
                 object_qpos[2] = self.height_offset
                 self.sim.data.set_joint_qpos(F"{obj_name}:joint", object_qpos)
                 self.sim.forward()
+        if self.zero_object_velocities:
+            for obj_name in self.object_names:
+                self.sim.data.set_joint_qvel(F"{obj_name}:joint", np.zeros(6))
+            self.sim.forward()
         return True
 
     def _sample_goal(self):

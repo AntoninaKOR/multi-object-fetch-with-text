@@ -1,7 +1,11 @@
 """Port only: what the MuJoCo 4.1 port adds beyond parity with mujoco-py 2.1."""
 import os
+import pickle
 import re
 import shutil
+
+import gym
+import numpy as np
 
 import pytest
 
@@ -12,6 +16,50 @@ pytestmark = pytest.mark.skipif(backend.IS_REFERENCE, reason="tests the MuJoCo 4
 if not backend.IS_REFERENCE:
     from fetch_block_construction.envs.robotics import mujoco_compat
     from multi_object_fetch import env as mof_env
+
+
+def _object_state(env):
+    sim = env.unwrapped.sim
+    names = [f"{o}:joint" for o in env.unwrapped.object_names]
+    return (np.array([sim.data.get_joint_qpos(n) for n in names]),
+            np.array([sim.data.get_joint_qvel(n) for n in names]))
+
+
+@pytest.mark.parametrize("environment", ["Push", "Pick"])
+def test_blocks_start_at_rest_by_default(environment):
+    """With four distractors the stored state's blocks move at up to 1.4 m/s; by default a
+    reset stops them and leaves everything else as the 2.1 behaviour (the option off) has it."""
+    states = {}
+    for option in (None, False):
+        kwargs = {} if option is None else {"zero_object_velocities": option}
+        env = gym.make(scenarios.env_id(environment, "Red", 4), **kwargs)
+        obs = scenarios.reset(env, 3)
+        states[option] = (*_object_state(env), obs)
+        env.close()
+    (qpos, qvel, obs), (qpos_kept, qvel_kept, obs_kept) = states[None], states[False]
+    assert np.abs(qvel_kept).max() > 0.1
+    np.testing.assert_array_equal(qvel, 0)
+    np.testing.assert_array_equal(qpos, qpos_kept)
+    np.testing.assert_array_equal(obs["desired_goal"], obs_kept["desired_goal"])
+
+
+def test_resting_blocks_move_less_in_the_first_step():
+    moved = {}
+    for option in (True, False):
+        env = gym.make(scenarios.env_id("Push", "Red", 4), zero_object_velocities=option)
+        scenarios.reset(env, 3)
+        before = _object_state(env)[0][:, :3]
+        env.step(np.zeros(4))
+        moved[option] = np.linalg.norm(_object_state(env)[0][:, :3] - before, axis=1).max()
+        env.close()
+    assert moved[True] < 1e-3 < moved[False]
+
+
+def test_the_option_survives_pickling():
+    env = scenarios.make_unwrapped("Pick", "Red", 1, zero_object_velocities=False)
+    assert pickle.loads(pickle.dumps(env)).zero_object_velocities is False
+    assert pickle.loads(pickle.dumps(scenarios.make_unwrapped("Pick", "Red", 1, zero_object_velocities=True))
+                        ).zero_object_velocities is True
 
 
 def test_no_mujoco_py_import_is_left():
