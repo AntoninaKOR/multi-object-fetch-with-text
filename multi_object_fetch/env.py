@@ -32,6 +32,15 @@ def _assets_fingerprint(source: Path) -> str:
     return digest.hexdigest()[:16]
 
 
+def _copy_if_present(source, target):
+    """shutil.copy2, skipping a file deleted since its directory was listed: the tmp*.xml
+    files that fetch-block-construction's environments write and delete in its assets."""
+    try:
+        return shutil.copy2(source, target)
+    except FileNotFoundError:
+        return target
+
+
 def prepare_fetch_assets() -> Path:
     """A copy of fetch-block-construction's assets, next to which env XML can be written.
 
@@ -45,11 +54,13 @@ def prepare_fetch_assets() -> Path:
     if not (cache_dir / "fetch").is_dir():
         cache_dir.parent.mkdir(parents=True, exist_ok=True)
         partial = Path(tempfile.mkdtemp(prefix=".partial-", dir=cache_dir.parent))
-        shutil.copytree(source, partial, dirs_exist_ok=True)
         try:
+            shutil.copytree(source, partial, dirs_exist_ok=True, copy_function=_copy_if_present)
             partial.rename(cache_dir)
-        except OSError:  # another process finished its copy first
+        except OSError:
             shutil.rmtree(partial, ignore_errors=True)
+            if not (cache_dir / "fetch").is_dir():   # not another process finishing first
+                raise
     return cache_dir
 
 

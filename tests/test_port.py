@@ -1,5 +1,7 @@
 """Port only: what the MuJoCo 4.1 port adds beyond parity with mujoco-py 2.1."""
+import os
 import re
+import shutil
 
 import pytest
 
@@ -43,6 +45,42 @@ def test_assets_are_copied_once_into_a_fingerprinted_directory(tmp_path, monkeyp
     assert mof_env.prepare_fetch_assets() == first
     assert (first / "marker").exists()
     assert [p.name for p in first.parent.iterdir()] == [first.name]  # no partial copy left behind
+
+
+def _fake_assets(tmp_path, monkeypatch):
+    """A fake fetch-block-construction assets tree, with the transient files its envs make."""
+    package = tmp_path / "package"
+    (package / "assets" / "fetch").mkdir(parents=True)
+    (package / "assets" / "fetch" / "shared.xml").write_text("<mujoco/>")
+    (package / "assets" / "fetch" / "tmpk2j4h1.xml").write_text("<mujoco/>")
+    (package / "assets" / "__pycache__").mkdir()
+    monkeypatch.setattr(mof_env, "files", lambda _: package)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    mof_env._assets_fingerprint.cache_clear()
+
+
+def test_a_file_deleted_during_the_copy_is_skipped(tmp_path, monkeypatch):
+    _fake_assets(tmp_path, monkeypatch)
+    copy2 = shutil.copy2
+
+    def vanishing(src, dst, **kwargs):   # the env that wrote tmp*.xml deletes it now
+        if os.path.basename(src).startswith("tmp"):
+            raise FileNotFoundError(src)
+        return copy2(src, dst, **kwargs)
+    monkeypatch.setattr(mof_env.shutil, "copy2", vanishing)
+    copy = mof_env.prepare_fetch_assets()
+    assert sorted(p.name for p in copy.rglob("*")) == ["__pycache__", "fetch", "shared.xml"]
+
+
+def test_a_failed_copy_leaves_no_partial_directory(tmp_path, monkeypatch):
+    _fake_assets(tmp_path, monkeypatch)
+
+    def failing_copytree(src, dst, **kwargs):
+        raise shutil.Error("a file vanished")
+    monkeypatch.setattr(mof_env.shutil, "copytree", failing_copytree)
+    with pytest.raises(shutil.Error):
+        mof_env.prepare_fetch_assets()
+    assert list((tmp_path / "home" / ".cache" / "multi_object_fetch").iterdir()) == []
 
 
 def test_a_stale_cache_in_the_old_layout_is_ignored(tmp_path, monkeypatch):

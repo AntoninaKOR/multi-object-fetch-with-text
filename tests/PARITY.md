@@ -106,8 +106,8 @@ Per `env.step` (20 physics steps, no rendering), random actions:
 | | Reach, 2 distractors | Push, 1 | Push, 4 | Pick, 2 | Pick, 4 |
 |---|---|---|---|---|---|
 | mujoco-py 2.1 | 0.80 ms | 1.16 ms | 1.84 ms | 1.35 ms | 1.74 ms |
-| Port (default, emulation off) | 1.63 ms | 2.29 ms | 2.49 ms | 2.17 ms | 2.43 ms |
-| Port with `FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` | 1.58 ms | 5.78 ms | 9.61 ms | 6.85 ms | 9.02 ms |
+| Port (default, emulation off) | 1.58 ms | 2.18 ms | 2.46 ms | 2.17 ms | 2.34 ms |
+| Port with `FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` | 1.58 ms | 5.64 ms | 9.53 ms | 6.81 ms | 8.96 ms |
 
 The emulation runs MuJoCo 2.1's box-box collider in Python on every physics step; its
 cost grows with the number of touching box pairs.
