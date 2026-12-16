@@ -80,23 +80,17 @@ def time_limit():
     return out
 
 
-def _make(environment, task, num_distractors, /, **overrides):
-    """gym.make with constructor arguments that override the registered ones."""
-    import gym
-    return gym.make(scenarios.env_id(environment, task, num_distractors), **overrides)
-
-
 def error_paths():
     out = {}
-    env = _make("Reach", "Red", 1, task="Blue").unwrapped
+    env = scenarios.make("Reach", "Red", 1, task="Blue").unwrapped
     out["reach_bad_task_reset"] = _outcome(env.reset)
-    out["pick_bad_task_reset"] = _outcome(lambda: _make("Pick", "Red", 1, task="Blue").reset())
+    out["pick_bad_task_reset"] = _outcome(lambda: scenarios.make("Pick", "Red", 1, task="Blue").reset())
     for obs_type in ("dictimage", "np", "nonsense"):
-        out[f"obs_type_{obs_type}"] = _outcome(lambda t=obs_type: _make("Reach", "Red", 1, obs_type=t))
-    out["reach_5_distractors"] = _outcome(lambda: _make("Reach", "Red", 1, num_distractors=5))
-    out["pick_6_distractors_reset"] = _outcome(lambda: _make("Pick", "Red", 1, num_distractors=6).reset())
+        out[f"obs_type_{obs_type}"] = _outcome(lambda t=obs_type: scenarios.make("Reach", "Red", 1, obs_type=t))
+    out["reach_5_distractors"] = _outcome(lambda: scenarios.make("Reach", "Red", 1, num_distractors=5))
+    out["pick_6_distractors_reset"] = _outcome(lambda: scenarios.make("Pick", "Red", 1, num_distractors=6).reset())
     out["bad_viewpoint_render"] = _outcome(
-        lambda: _make("Reach", "Red", 1, viewpoint="nocam").render(mode="rgb_array", size=(8, 8)))
+        lambda: scenarios.make("Reach", "Red", 1, viewpoint="nocam").render(mode="rgb_array", size=(8, 8)))
     return out
 
 

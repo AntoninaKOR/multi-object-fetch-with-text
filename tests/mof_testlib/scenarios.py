@@ -10,8 +10,8 @@ TASKS = ("Red", "Reddest", "Odd", "OddGroups")
 # Layout of the "observation" vector (fetch_env.FetchEnv._get_obs): the robot, then
 # object0 only (Push and Pick).
 OBS_ROBOT = 10   # grip_pos(3), gripper_state(2), grip_velp(3), gripper_vel(2)
-OBJ_POS = slice(10, 13)
-OBJ_ROT = slice(13, 16)  # Euler angles
+OBJ_POS = slice(OBS_ROBOT, OBS_ROBOT + 3)
+OBJ_ROT = slice(OBS_ROBOT + 3, OBS_ROBOT + 6)  # Euler angles
 OBJECT_HALF_SIZE = 0.045
 
 
@@ -19,15 +19,16 @@ def env_id(environment, task="Red", num_distractors=2, reward_type="Dense"):
     return f"{environment}{task}_{num_distractors}Distractors_{reward_type}-v1"
 
 
-def make(environment, task="Red", num_distractors=2, reward_type="Dense", **kwargs):
+def make(environment, task="Red", num_distractors=2, reward_type="Dense", /, **kwargs):
     """gym.make, so the TimeLimit wrapper and registered kwargs are exercised.
 
-    Extra keyword arguments override the registered ones (gym passes them to the env).
+    Extra keyword arguments override the registered ones (gym passes them to the env),
+    including ``task`` and ``num_distractors``: the id's own are positional only.
     """
     return gym.make(env_id(environment, task, num_distractors, reward_type), **kwargs)
 
 
-def make_unwrapped(environment, task="Red", num_distractors=2, reward_type="Dense", **kwargs):
+def make_unwrapped(environment, task="Red", num_distractors=2, reward_type="Dense", /, **kwargs):
     return make(environment, task, num_distractors, reward_type, **kwargs).unwrapped
 
 

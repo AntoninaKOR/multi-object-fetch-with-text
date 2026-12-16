@@ -3,6 +3,7 @@ environments rendered in turn, and the table / skybox colour randomisation."""
 import numpy as np
 
 from mof_testlib import backend, goldens, scenarios
+from mof_testlib.probes_model import SKYBOX
 from mof_testlib.goldens import KeyResult, Tol
 from mof_testlib.registry import register
 
@@ -84,7 +85,7 @@ def skybox_noise():
     env.randomize_background_color = True
     scenarios.reset(env, 0)
     m, _ = backend.raw(env.sim)
-    skybox = [i for i in range(m.ntex) if int(m.tex_type[i]) == 2][0]
+    skybox = [i for i in range(m.ntex) if int(m.tex_type[i]) == SKYBOX][0]
     out = {"modder_type": np.array(type(env.texture_modder).__name__),
            "render_contexts_after_first_reset": np.array(len(env.sim.render_contexts))}
     for seed in (0, 1):
