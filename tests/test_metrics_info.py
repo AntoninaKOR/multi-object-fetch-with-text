@@ -779,3 +779,140 @@ def test_shape_split_errors():
     env.target_pairs = [(COLOR_NAMES.index('red'), 0)]
     with pytest.raises(ValueError, match='same-color'):
         env.reset()
+
+
+PUSH_SHAPE = 'PushMulticolorShape_{}Distractors_Dense-v1'
+STIFF_SOLREF, DEFAULT_SOLREF = (0.004, 1), (0.02, 1)
+
+
+def collision_points(env, name):
+    """World points spanning the colliding geometry of a block (mesh vertices, box corners, sphere poles)."""
+    m, d = env.sim.model, env.sim.data
+    body = m.body_name2id(name)
+    points = []
+    for g in range(m.ngeom):
+        if m.geom_bodyid[g] != body or not m.geom_contype[g]:
+            continue
+        pos, mat = d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3)
+        if m.geom_type[g] == const.GEOM_MESH:
+            mesh = m.geom_dataid[g]
+            local = m.mesh_vert[m.mesh_vertadr[mesh]:m.mesh_vertadr[mesh] + m.mesh_vertnum[mesh]]
+        elif m.geom_type[g] == const.GEOM_BOX:
+            local = m.geom_size[g] * np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])
+        else:
+            local = m.geom_size[g][0] * np.array([[0, 0, -1], [0, 0, 1]])
+        points.append(pos + local @ mat.T)
+    return np.concatenate(points)
+
+
+def push_shape_objects(env):
+    """(color index, MULTISHAPE_NAMES index) of object0, then each distractor.
+
+    Checks that exactly the block's shape draws and collides, with stiff contacts on the mesh pieces only, and that
+    the block has that shape's mass.
+    """
+    m = env.sim.model
+    objects = []
+    for name in env.object_names:
+        body = m.body_name2id(name)
+        geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] == body]
+        shown = [g for g in geoms if m.geom_rgba[g][3] == 1 and m.geom_group[g] == 0]
+        colliding = [g for g in geoms if m.geom_contype[g] and m.geom_conaffinity[g]]
+        shape = env.object_shapes[name]
+        assert [m.geom_id2name(g) for g in shown] == [f'{name}:{shape}']
+        if shape in MESH_SHAPE_NAMES:
+            assert ({m.geom_id2name(g) for g in colliding}
+                    == {f'{name}:{shape}:{k}' for k in range(len(env.shape_objects[shape][1]))})
+            assert all(np.allclose(m.geom_solref[g], STIFF_SOLREF) for g in colliding)
+        else:
+            assert colliding == shown and np.allclose(m.geom_solref[shown[0]], DEFAULT_SOLREF)
+        assert m.body_mass[body] == pytest.approx(env.shape_inertials[shape][0])
+        color = int(np.argmin(np.abs(env.colors - m.geom_rgba[shown[0]][:3]).sum(1)))
+        objects.append((color, MULTISHAPE_NAMES.index(shape)))
+    return objects
+
+
+@pytest.mark.parametrize('num_distractors', [0, 1, 2, 4])
+def test_push_shape_scene(num_distractors):
+    env = make(PUSH_SHAPE.format(num_distractors))
+    assert env.spec.max_episode_steps == 200
+    target_shapes = set()
+    for _ in range(30):
+        env.reset()
+        pairs = push_shape_objects(env)
+        color, shape = pairs[0]
+        assert (color, shape) == (env.target_color, env.target_shape)
+        assert env.instruction == f"push the {COLOR_NAMES[color]} {MULTISHAPE_NAMES[shape]}"
+        assert len(set(pairs)) == len(pairs)  # the instruction names exactly one object
+        if num_distractors >= 1:
+            assert any(c == color and s != shape for c, s in pairs)  # same color, other shape
+        if num_distractors >= 2:
+            assert any(c != color and s == shape for c, s in pairs)  # same shape, other color
+        for name in env.object_names:
+            # Lying flat on the table: upright z axis, lowest point on the table top.
+            assert env.sim.data.get_body_xmat(name)[2, 2] == pytest.approx(1)
+            assert collision_points(env, name)[:, 2].min() == pytest.approx(env.table_top, abs=1e-4)
+        # The goal is where object0's center is when it rests on the table.
+        assert env.goal[2] == pytest.approx(site(env, 'object0')[2])
+        target_shapes.add(shape)
+    assert target_shapes == set(range(len(MULTISHAPE_NAMES)))
+
+
+def test_push_shape_masses():
+    """Same density as the 2 kg block for every shape: mass follows volume."""
+    env = make(PUSH_SHAPE.format(0))
+    mass = {shape: env.shape_inertials[shape][0] for shape in MULTISHAPE_NAMES}
+    assert mass['cube'] == pytest.approx(2)
+    assert mass['sphere'] == pytest.approx(2 * np.pi / 6, rel=1e-3)
+    assert mass['moon'] < mass['star'] < mass['pentagon'] < mass['cube']
+
+
+def test_other_tasks_keep_plain_blocks():
+    env = make('PushMulticolor_2Distractors_Dense-v1')
+    env.reset()
+    m = env.sim.model
+    assert env.object_shapes == {} and m.nmesh == make(PUSH_SHAPE.format(2)).sim.model.nmesh - 3 - 4 - 5 - 1
+    for name in env.object_names:
+        assert np.allclose(m.geom_solref[m.geom_name2id(name)], DEFAULT_SOLREF)
+
+
+def test_push_shape_objects_rest():
+    env = make(PUSH_SHAPE.format(4))
+    for _ in range(30):
+        env.reset()
+        start = {name: site(env, name) for name in env.object_names}
+        for _ in range(10):
+            _, _, _, info = env.step(np.array([0., 0., 0., 1.]))
+            check_step(info)
+        for name in env.object_names:
+            assert np.linalg.norm(site(env, name) - start[name]) < 0.01, (name, env.object_shapes[name])
+
+
+def push_to_goal(env, steps):
+    """Closed-loop pushing with the closed fingers: from behind object0 (as seen from the goal), toward the goal.
+    Goes back behind the object whenever it slips off the pushing line. Returns the info of every step."""
+    low, high = env.table_top + 0.045, env.table_top + 0.15
+    reach = np.sqrt(2) * env.object_size + 0.03  # fingertips this far behind the center clear every shape
+    pushing, infos = False, []
+    for _ in range(steps):
+        obj, grip = site(env, 'object0'), site(env, 'robot0:grip')
+        u = env.goal[:2] - obj[:2]
+        u /= max(np.linalg.norm(u), 1e-6)
+        behind = np.append(obj[:2] - u * reach, low)
+        to_obj = obj[:2] - grip[:2]
+        if pushing and (to_obj @ u < 0 or abs(to_obj @ [-u[1], u[0]]) > 0.015):
+            pushing = False  # slipped off the line
+        if pushing:
+            target = np.append(obj[:2] + u * 0.05, low)
+        elif np.linalg.norm(grip[:2] - behind[:2]) > 0.01:
+            target = np.append(behind[:2], high) if grip[2] > high - 0.03 or np.linalg.norm(
+                grip[:2] - behind[:2]) < 0.03 else np.append(grip[:2], high)
+        else:
+            target = behind
+            pushing = abs(grip[2] - low) < 0.01
+        _, _, _, info = env.step(move_towards(env, target, 1.0))
+        check_step(info)
+        infos.append(info)
+        if info['success']:
+            break
+    return infos

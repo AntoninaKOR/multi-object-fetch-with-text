@@ -28,6 +28,8 @@ SHAPE_NAMES = ("sphere", "cube")
 MESH_SHAPE_NAMES = ("moon", "star", "pentagon")
 # MulticolorShape: the primitive shapes, then the mesh shapes.
 MULTISHAPE_NAMES = SHAPE_NAMES + MESH_SHAPE_NAMES
+# Environments with a MulticolorShape task: shapes as Reach sites, or as objects to push.
+MULTICOLORSHAPE_ENVIRONMENTS = ("Reach", "Push")
 # MulticolorShape (color name, shape name) pairs kept out of training (split="train") and used as targets for
 # validation (split="val"): 4 of the 16 colors per shape, shifting by 4 colors per shape, so every color is held
 # out for at most 2 shapes and still appears in training with at least 3.
@@ -120,12 +122,12 @@ INSTRUCTIONS.update(
     }
 )
 
-# MulticolorShape exists for Reach only.
 INSTRUCTIONS.update(
     {
-        ("Reach", "MulticolorShape", color_name, shape_name): build_instruction(
-            "Reach", "MulticolorShape", color_name=color_name, shape_name=shape_name
+        (environment, "MulticolorShape", color_name, shape_name): build_instruction(
+            environment, "MulticolorShape", color_name=color_name, shape_name=shape_name
         )
+        for environment in MULTICOLORSHAPE_ENVIRONMENTS
         for color_name in COLOR_NAMES
         for shape_name in MULTISHAPE_NAMES
     }
