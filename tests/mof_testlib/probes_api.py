@@ -170,4 +170,5 @@ register("api_time_limit", CATEGORY, time_limit)
 register("api_error_paths", CATEGORY, error_paths)
 register("api_rng_consumption", CATEGORY, rng_consumption)
 register("api_dataset_cli", CATEGORY, dataset_cli)
-register("render_dataset_episode", "render", dataset_episode, compare=probes_render.compare_render)
+register("render_dataset_episode", "render", dataset_episode, compare=probes_render.compare_render,
+         compare_pinned=probes_render.compare_render_pinned)
