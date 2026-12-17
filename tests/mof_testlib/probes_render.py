@@ -111,11 +111,13 @@ SEG_BOUNDARY_PX = 1      # segmentation labels may differ only this close to a b
 SEG_BAD_FRACTION = 0.06  # ... and on at most this fraction of all pixels (3.1% measured at 64x64)
 
 
-def _rgb_result(key, a, g):
+def _rgb_result(key, a, g, own_recording=backend.IS_REFERENCE):
+    """Images. Compared with the renderer's own recording (the reference's reruns, the
+    port's pins) they may differ only by rasterisation noise; else by RGB_* on average."""
     if a.shape != g.shape:
         return KeyResult(key, Tol(), False, np.inf, np.inf, f"shape {a.shape} != {g.shape}")
     diff = np.abs(a.astype(int) - g.astype(int))
-    if backend.IS_REFERENCE:
+    if own_recording:
         changed = float((diff.max(axis=-1) > 0).mean())
         ok = diff.max() <= REF_RGB_MAX and changed <= REF_RGB_CHANGED_FRACTION
         return KeyResult(key, Tol(atol=REF_RGB_MAX), ok, float(diff.max()), changed,
@@ -149,6 +151,20 @@ def _seg_result(key, a, g):
                                    f"{frac:.2%} differ in all")
 
 
+def _is_image(key):
+    return key.rsplit(goldens.SEP, 1)[-1].startswith("rgb")
+
+
+def compare_render_pinned(actual, golden, policy):
+    """Against the port's own recording: images within the renderer's run-to-run noise,
+    everything else with ``policy``."""
+    images = sorted(k for k in golden if _is_image(k) and k in actual)
+    rest = goldens.compare({k: v for k, v in actual.items() if k not in images},
+                           {k: v for k, v in golden.items() if k not in images}, policy)
+    return rest + [_rgb_result(k, np.asarray(actual[k]), golden[k], own_recording=True)
+                   for k in images]
+
+
 def compare_render(actual, golden, policy):
     """Images with image tolerances; every other key with the category policy."""
     results = []
@@ -159,7 +175,7 @@ def compare_render(actual, golden, policy):
             continue
         leaf = key.rsplit(goldens.SEP, 1)[-1]
         a, g = np.asarray(actual[key]), golden[key]
-        if leaf.startswith("rgb"):
+        if _is_image(key):
             results.append(_rgb_result(key, a, g))
         elif leaf.startswith("seg"):
             results.append(_seg_result(key, a, g))
@@ -170,20 +186,29 @@ def compare_render(actual, golden, policy):
 
 register("render_reach_frontview", CATEGORY,
          lambda: frames("Reach", "Red", 2, 0, [(64, 64), (96, 48)], [(64, 64)], steps=3),
-         compare=compare_render)
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
 register("render_reach_topview", CATEGORY,
          lambda: frames("Reach", "OddGroups", 4, 2, [(64, 64)], [(64, 64)], viewpoint="topview"),
-         compare=compare_render)
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
 register("render_push_frontview", CATEGORY,
          lambda: frames("Push", "Odd", 2, 1, [(64, 64), (40, 72)], [(80, 60)], steps=4),
-         compare=compare_render)
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
 register("render_pick_topview", CATEGORY,
          lambda: frames("Pick", "Reddest", 3, 0, [(64, 64)], [(64, 64)], viewpoint="topview"),
-         compare=compare_render)
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
 register("render_pick_simplified", CATEGORY,
          lambda: frames("Pick", "Red", 2, 3, [(64, 64)], [(64, 64)], robot_configuration="simplified"),
-         compare=compare_render)
-register("render_default_size", CATEGORY, default_size, compare=compare_render)
-register("render_alternating", CATEGORY, alternating, compare=compare_render)
-register("render_table_color", CATEGORY, table_color, compare=compare_render)
-register("render_skybox_noise", CATEGORY, skybox_noise, compare=compare_render)
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
+register("render_default_size", CATEGORY, default_size, compare=compare_render,
+         compare_pinned=compare_render_pinned)
+register("render_alternating", CATEGORY, alternating, compare=compare_render,
+         compare_pinned=compare_render_pinned)
+register("render_table_color", CATEGORY, table_color, compare=compare_render,
+         compare_pinned=compare_render_pinned)
+register("render_skybox_noise", CATEGORY, skybox_noise, compare=compare_render,
+         compare_pinned=compare_render_pinned)
