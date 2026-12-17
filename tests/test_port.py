@@ -143,10 +143,16 @@ def test_a_stale_cache_in_the_old_layout_is_ignored(tmp_path, monkeypatch):
     assert (old / "shared.xml").read_text() == "<mujoco/>"
 
 
-def test_boxbox_depth_emulation_switch_reaches_the_environments(monkeypatch):
+@pytest.mark.parametrize("physics", ["native", "standard", "exact"])
+def test_the_environments_simulate_in_the_process_default_mode(monkeypatch, physics):
+    monkeypatch.setattr(mujoco_compat, "PHYSICS", physics)
+    assert scenarios.make_unwrapped("Pick", "Red", 0).sim.physics == physics
+
+
+def test_exact_physics_reaches_the_environments(monkeypatch):
     """With 2.1's half-depth box contacts the blocks settle deeper into the table."""
     heights = {}
-    for emulate in (False, True):
-        monkeypatch.setattr(mujoco_compat, "EMULATE_MUJOCO21_BOXBOX_DEPTH", emulate)
-        heights[emulate] = scenarios.make_unwrapped("Pick", "Red", 0).height_offset
-    assert heights[True] < heights[False] - 1e-4
+    for physics in ("standard", "exact"):
+        monkeypatch.setattr(mujoco_compat, "PHYSICS", physics)
+        heights[physics] = scenarios.make_unwrapped("Pick", "Red", 0).height_offset
+    assert heights["exact"] < heights["standard"] - 1e-4
