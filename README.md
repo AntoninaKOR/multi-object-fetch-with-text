@@ -27,12 +27,21 @@ writes its MJCF next to a copy of fetch-block-construction's assets in
 `~/.cache/multi_object_fetch/<fingerprint>/`; a new version of those assets gets a new copy.
 
 ### Behaviour compared with mujoco-py 2.1
-The environments behave as they did on mujoco-py 2.1 / MuJoCo 2.1, within the measured differences listed in
-[tests/PARITY.md](tests/PARITY.md). MuJoCo 2.1's box-box collider reported half the depth of face-to-face
-contacts, so its blocks sat deeper in the table and in each other. By default this is not reproduced, and since
-the environments create their blocks inside each other, construction with several blocks then differs noticeably
-from 2.1. Set `FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` to reproduce 2.1's contacts, for example to evaluate
-policies trained with mujoco-py 2.1, at a cost of 2.5-4x slower Push and Pick steps.
+MuJoCo 4.1 simulates the environments a little differently from 2.1. fetch-block-construction's compat layer
+runs each simulation in one of three physics modes, chosen with the environment variable
+`FBC_PHYSICS=native|standard|exact` (set it before starting Python, so that subprocesses inherit it):
+
+- `native` (default): plain MuJoCo 4.1, about as fast as mujoco-py 2.1. Reach and Pick tasks still succeed as in
+  2.1, but trajectories drift from 2.1's, and scripted pushes end differently.
+- `standard`: MuJoCo 2.1's weld, contact margins and convex collider restored, but MuJoCo 4.1's box-box contacts.
+  2.1's box-box collider reported half the depth of face-to-face contacts, and since the environments create
+  their blocks inside each other, construction with several blocks differs noticeably from 2.1. About 2x
+  slower than `native`.
+- `exact`: also 2.1's box-box contacts; the closest to mujoco-py 2.1, for example to evaluate policies trained
+  with it. 4-6x slower than `native` for Push and Pick.
+
+The measured differences per mode are listed in [tests/PARITY.md](tests/PARITY.md).
+`FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` still selects `exact`, with a deprecation warning.
 
 One deliberate change: Push and Pick blocks start at rest after a reset. The state each reset restores is
 taken after the blocks, created inside each other, were pushed apart for 10 steps, and the original
@@ -42,8 +51,8 @@ millimetres in the first step. Pass `zero_object_velocities=False` to `gym.make`
 ### Tests
 `tests/` compares the environments with golden data recorded under mujoco-py 2.1:
 ```
-python -m pytest tests                                         # MuJoCo 4.1, box-box emulation off
-FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1 python -m pytest tests     # MuJoCo 4.1, emulation on
+python -m pytest tests                                         # MuJoCo 4.1, native physics
+FBC_PHYSICS=exact python -m pytest tests                       # MuJoCo 4.1, exact (or standard) physics
 python tests/parity_report.py --keys                           # deviation per probe
 ```
 

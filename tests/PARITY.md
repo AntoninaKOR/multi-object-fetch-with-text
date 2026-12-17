@@ -30,13 +30,13 @@ Run `python tests/parity_report.py --keys` under either interpreter for the live
 
 Everything that makes the physics behave like 2.1 lives in fetch-block-construction (see
 its `tests/PARITY.md`): its compat layer restores 2.1's weld rows and contact margins,
-and collides convex pairs as 2.1 did. Box-box contacts are 2.1's only with
-`FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1`.
+and collides convex pairs as 2.1 did in `standard` and `exact` physics (`FBC_PHYSICS`).
+Box-box contacts are 2.1's only in `exact`. The default, `native`, is plain MuJoCo 4.1.
 
 ## Measured parity (worst case over all probes)
 
-Measured with the box-box emulation on (`FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1`), the
-closest the port gets to 2.1. The default, with it off, is described in the next section.
+Measured in `exact` physics (`FBC_PHYSICS=exact`), the closest the port gets to 2.1.
+`standard` and the default, `native`, are described in the next sections.
 
 | Category | What | Target | Measured on 4.1 | Status |
 |---|---|---|---|---|
@@ -63,15 +63,15 @@ closest the port gets to 2.1. The default, with it off, is described in the next
    processing), and the model's bounding statistics by 5.6e-9.
 3. **Rendering.** RGB differs by 0.26/255 on average. Segmentation labels differ only
    along label edges, within one pixel (sub-pixel rasterisation).
-4. **`task_push_red_n1_s5`** (an expected failure in both modes): the push succeeds at
+4. **`task_push_red_n1_s5`** (an expected failure in `exact` and `standard`): the push succeeds at
    step 51 as in 2.1, but the block then ends 10 cm from 2.1's final position and the
    final success differs. The run is ill-conditioned: under mujoco-py 2.1 itself,
    moving the block by 1e-7 m at reset flips its final success the same way, and the
    port starts within 3.5e-7 of 2.1 in `qpos`.
 
-## Default: box-box emulation off
+## `standard` physics
 
-Without the emulation, box-box contacts come from MuJoCo 4.1's own collider, so blocks
+Box-box contacts come from MuJoCo 4.1's own collider, so blocks
 rest at the correct contact depth instead of 2.1's doubled one, a few tenths of a
 millimetre higher, and contacts push back harder. The environments create their blocks
 3 cm inside each other and 4.5 cm inside the table and let them settle for 10 physics
@@ -80,7 +80,7 @@ apart much harder than in 2.1 (with 5 blocks the top one is still in the air, 25
 above 2.1's, when the initial state is stored). Reach has no boxes and is unaffected.
 
 19 probes then differ beyond their tolerances. They are expected failures in that mode
-(`BOXBOX_DEPTH_DIFFERENCES` in `mof_testlib/tolerances.py`, one measured explanation
+(`MODE_DIFFERENCES["standard"]` in `mof_testlib/tolerances.py`, one measured explanation
 each):
 
 | Probes | Differs from 2.1 by [tolerance] |
@@ -96,13 +96,41 @@ each):
 
 All Pick tasks still end as in 2.1, as do the Reach probes.
 
-The same 19 probes are also pinned to the port's own output with the emulation off
-(`tests/golden/port_boxbox_off`, recorded with `record_goldens.py --pin-boxbox-off`;
-`test_boxbox_off_pinned.py`, tolerance 1e-6). They pass in the default mode, where the
-output matches bit for bit, so any change to that behaviour is caught. With
-`FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` they fail by design (differences of 3e-2 and more).
-The pins hold for the machine and MuJoCo build that recorded them (apollinaris,
-`mujoco` 4.1.0); on another one, re-record them after confirming nothing else changed.
+## `native` physics (the default)
+
+Plain MuJoCo 4.1: the weld that holds the gripper to its mocap target pulls differently,
+contact margins add up instead of taking the larger one, convex pairs get several
+contacts, box-box contacts have their full depth, and `ctrl`, `mocap_quat` and
+`qacc_warmstart` keep what the program wrote. 36 probes differ beyond their tolerances
+(`MODE_DIFFERENCES["native"]`):
+
+| Probes | Differs from 2.1 by [tolerance] |
+|---|---|
+| `init_reach_*` (5) | the arm settles 1.3e-3 from 2.1's joint angles [1e-6]; gripper and goals 4.8e-5 m [1e-6] |
+| `init_push_*`, `init_pick_*` (5) | as in `standard` (`height_offset` 1.6e-4 to 3.6e-4 m, initial `qpos` up to 0.25 [1e-6]), plus the arm as above |
+| `step_raw_reach`, `step_raw_push`, `step_raw_pick`, `step_raw_pick_random` | after one physics step `qpos` 1.0e-5, 2.0e-3, 7.7e-5, 8.6e-5 [1e-6] |
+| `step_env_reach`, `step_env_push`, `step_env_pick`, `step_env_pick_random` | after one env step `qpos` 2.4e-2, 5.4e-2, 1.4e-2, 3.6e-2 [1e-5]; achieved goal up to 5.5e-3 m |
+| `rollout_reach_axes`, `rollout_reach_out_of_range` | the gripper ends 1.5e-2 and 6.5e-3 m from 2.1's [1e-3] |
+| `rollout_pick_zero`, `rollout_pick_gripper`, `rollout_pick_table_press`, `rollout_pick_random`, `rollout_push_random` | final `qpos` 3.6e-3 to 0.70 [1e-3] |
+| `task_pick_red_n1_s1` | succeeds at step 43 instead of 55 [5 steps], ends as in 2.1 |
+| `task_push_odd_n2_s1`, `task_push_red_n1_s5` | succeed at steps 97 and 36 instead of 13 and 51, and still hold at the end as in 2.1 |
+| `task_push_red_n1_s1` | never succeeds (2.1: at step 35) |
+| `task_push_reddest_n4_s1` | as in `standard`: a block leaves the table, the achieved goal ends 22 m below 2.1's |
+| `render_*` (5 probes) | images match; the state after rendering differs as above |
+| `render_dataset_episode` | the episode drifts: its last frame differs by 4.0/255 on average [3/255] |
+
+The other 8 scripted tasks (3 Reach, 5 Pick) end as in 2.1, at the same step.
+
+## Pinned output
+
+The probes that differ from 2.1 in `standard` and in `native` are also pinned to the
+port's own output in that mode (`tests/golden/port_standard`, `tests/golden/port_native`,
+recorded with `FBC_PHYSICS=<mode> python tests/record_goldens.py --pin`;
+`test_pinned.py`, tolerance 1e-6, images ±2 levels as GPU rasterisation varies from run
+to run). The suite compares only the pins of the mode it runs in, so any change to that
+mode's behaviour is caught. The pins hold for the machine and MuJoCo build that recorded
+them (apollinaris, `mujoco` 4.1.0); on another one, re-record them after confirming
+nothing else changed.
 
 ## Speed
 
@@ -110,9 +138,21 @@ Per `env.step` (20 physics steps, no rendering), random actions:
 
 | | Reach, 2 distractors | Push, 1 | Push, 4 | Pick, 2 | Pick, 4 |
 |---|---|---|---|---|---|
-| mujoco-py 2.1 | 0.80 ms | 1.16 ms | 1.84 ms | 1.35 ms | 1.74 ms |
-| Port (default, emulation off) | 1.58 ms | 2.18 ms | 2.46 ms | 2.17 ms | 2.34 ms |
-| Port with `FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` | 1.58 ms | 5.64 ms | 9.53 ms | 6.81 ms | 8.96 ms |
+| mujoco-py 2.1 | 0.80 ms | 1.16 ms | 1.84 ms | 1.35 ms | 1.75 ms |
+| `native` | 1.36 ms | 1.54 ms | 1.77 ms | 1.56 ms | 1.69 ms |
+| `standard` | 2.42 ms | 3.01 ms | 3.28 ms | 2.97 ms | 3.10 ms |
+| `exact` | 2.43 ms | 6.52 ms | 10.41 ms | 7.62 ms | 9.83 ms |
 
-The emulation runs MuJoCo 2.1's box-box collider in Python on every physics step; its
-cost grows with the number of touching box pairs.
+A whole Push episode with 4 distractors (100 steps, `env.step` and, if asked,
+`env.render` after every step), in steps per second:
+
+| | scripted, no frames | 64x64 frames | 256x256 frames | random, no frames | 64x64 | 256x256 |
+|---|---|---|---|---|---|---|
+| mujoco-py 2.1 | 503 | 416 | 373 | 521 | 399 | 327 |
+| `native` | 469 | 389 | 325 | 529 | 383 | 347 |
+| `standard` | 214 | 186 | 156 | 273 | 187 | 179 |
+| `exact` | 95 | 81 | 78 | 93 | 78 | 76 |
+
+`standard` and `exact` restore 2.1's weld rows, contact margins and inputs in Python on
+every physics step, and `exact` also runs 2.1's box-box collider in Python, whose cost
+grows with the number of touching box pairs.
