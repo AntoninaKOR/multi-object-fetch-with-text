@@ -30,9 +30,6 @@ while True:
     pbar.set_description(f"Episode {episode}")
     for step in pbar:
         gui.display(env.render(mode='rgb_array'))
-        from PIL import Image
-        im = Image.fromarray(env.render(mode='rgb_array'))
-        im.save(f"{args.environment}{args.task}.png")
 
         if args.policy == "random":
             action = env.action_space.sample()

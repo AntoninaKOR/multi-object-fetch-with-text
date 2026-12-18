@@ -6,7 +6,6 @@ dependencies:
   - python==3.11
   - pip
   - pip:
-    - argparse
     - colormath
     - gym<=0.17.3
     - mujoco>=4.1,<4.2
