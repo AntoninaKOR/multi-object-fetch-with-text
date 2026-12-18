@@ -174,6 +174,18 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         self.randomize_background_color = randomize_background_color
         self.randomize_table_color = randomize_table_color
 
+    def _init_fetch_env(self, scene_xml: str, **kwargs) -> None:
+        """Runs FetchEnv.__init__ on ``scene_xml``. The scene includes the Fetch assets by relative
+        path, so it is written into the asset cache, and deleted once loaded, also when
+        construction fails."""
+        fd, model_xml_path = tempfile.mkstemp(suffix=".xml", dir=prepare_fetch_assets() / "fetch")
+        try:
+            with os.fdopen(fd, 'wt') as fp:
+                fp.write(scene_xml)
+            fetch_env.FetchEnv.__init__(self, model_xml_path, **kwargs)
+        finally:
+            os.remove(model_xml_path)
+
     def render(self, mode='human', size=None):
         self._render_callback()
         size = size if size is not None else (self.width, self.height)
@@ -236,20 +248,15 @@ class ReachEnv(MultiObjectFetchEnv):
         self.width = width
         self.height = height
 
-        fetch_cache = prepare_fetch_assets()
-        with tempfile.NamedTemporaryFile(mode='wt', dir=fetch_cache / "fetch", delete=False, suffix=".xml") as fp:
-            fp.write(generate_multi_camera_xml(num_distractors, self.robot, task='reach', target_size=target_size))
-            MODEL_XML_PATH = fp.name
-
-        fetch_env.FetchEnv.__init__(
-            self, MODEL_XML_PATH, has_object=False, block_gripper=True, n_substeps=20,
+        self._init_fetch_env(
+            generate_multi_camera_xml(num_distractors, self.robot, task='reach', target_size=target_size),
+            has_object=False, block_gripper=True, n_substeps=20,
             gripper_extra_height=0.2, target_in_the_air=False, target_offset=0, obj_range=0, target_range=0,
             distance_threshold=target_size + 0.015, initial_qpos=initial_qpos, reward_type=reward_type,
             obs_type=obs_type, render_size=0)
 
         gym_utils.EzPickle.__init__(self, initial_qpos, obs_type, object_size, target_size, robot_configuration,
                                     viewpoint, num_distractors, reward_type, task, width, height)
-        os.remove(MODEL_XML_PATH)
 
 
 
@@ -378,20 +385,16 @@ class ManipulateEnv(MultiObjectFetchEnv):
         self.height = height
 
     
-        fetch_cache = prepare_fetch_assets()
-        with tempfile.NamedTemporaryFile(mode='wt', dir=fetch_cache / "fetch", delete=False, suffix=".xml") as fp:
-            fp.write(generate_multi_camera_xml(self.num_blocks, self.robot, task='pick_place', target_size=target_size, object_size=object_size))
-            MODEL_XML_PATH = fp.name
-
-        fetch_env.FetchEnv.__init__(
-            self, MODEL_XML_PATH, has_object=True, block_gripper=block_gripper, n_substeps=20,
+        self._init_fetch_env(
+            generate_multi_camera_xml(self.num_blocks, self.robot, task='pick_place', target_size=target_size,
+                                      object_size=object_size),
+            has_object=True, block_gripper=block_gripper, n_substeps=20,
             gripper_extra_height=0.2, target_in_the_air=target_in_the_air, target_offset=0.0,
             obj_range=0.15, target_range=0.15, distance_threshold=self.target_size + self.object_size,
             initial_qpos=initial_qpos, reward_type=reward_type, obs_type=obs_type, render_size=0)
         gym_utils.EzPickle.__init__(self, initial_qpos, obs_type, object_size, target_size, robot_configuration,
                                     viewpoint, num_distractors, reward_type, task, width, height, target_in_the_air,
                                     block_gripper, zero_object_velocities=zero_object_velocities)
-        os.remove(MODEL_XML_PATH)
 
     def _reset_sim(self):
         super()._reset_sim()
