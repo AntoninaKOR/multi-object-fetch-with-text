@@ -12,14 +12,19 @@ reasoning tasks (Red, Reddest, Odd, OddGroups).
 
 ## Installation
 The environments run on the official MuJoCo Python bindings (`mujoco` 4.1) and on the MuJoCo 4.1 port of
-[fetch-block-construction](https://github.com/richardrl/fetch-block-construction), which keeps mujoco-py's
+[fetch-block-construction](https://github.com/maltemosbach/fetch-block-construction), which keeps mujoco-py's
 `env.sim` interface. No MuJoCo binaries, licence key or `LD_LIBRARY_PATH` settings are needed. The port of
 fetch-block-construction is not on GitHub; check it out next to this repository (or set `FBC_DIR` to its checkout).
 
-The easiest way to install is to use the provided `create_conda_env.sh` script. This creates a conda environment called `mof` with all the necessary dependencies and installs both packages.
+The easiest way to install is to use the provided `create_conda_env.sh` script. This creates a conda environment called `mof` (Python 3.11) with all the necessary dependencies and installs both packages.
 ```
 FBC_DIR=../fetch-block-construction ./create_conda_env.sh
 conda activate mof
+```
+Without conda, install both packages into a Python 3.11 environment:
+```
+pip install -e ../fetch-block-construction
+pip install -e .
 ```
 
 On Linux without a display, rendering uses EGL (set `MUJOCO_GL` to choose another backend). Each environment
@@ -49,7 +54,8 @@ environments kept its block velocities (up to 1.4 m/s with four distractors), so
 millimetres in the first step. Pass `zero_object_velocities=False` to `gym.make` to keep them as 2.1 did.
 
 ### Tests
-`tests/` compares the environments with golden data recorded under mujoco-py 2.1:
+`tests/` compares the environments with golden data recorded under mujoco-py 2.1. The tests need `pytest` and
+`pytest-timeout` (`pip install -e ".[test]"`):
 ```
 python -m pytest tests                                         # MuJoCo 4.1, native physics
 FBC_PHYSICS=exact python -m pytest tests                       # MuJoCo 4.1, exact (or standard) physics
@@ -57,17 +63,62 @@ python tests/parity_report.py --keys                           # deviation per p
 ```
 
 ## Getting Started
-To verify that the installation was successful, environments can be run with a random or user-controlled policy. An example command to control the robot on a pick-and-place task is:
-``` 
+To verify that the installation was successful, environments can be run with a random or user-controlled policy.
+`examples/run.py` shows the camera image in a window and reads the keyboard, so it needs a display, also with the
+random policy. An example command to control the robot on a pick-and-place task is:
+```
 python examples/run.py --policy user --task Odd --num_distractors 2 --environment Pick
 ```
 
-
 The following arguments are used to configure the environments and can be tested in `examples/run.py`:
-- `policy`: Whether to control the agent via the keyboard or run a random policy be in `random`, `user`.
-- `environment`: Selects the environment to run and can be in `Reach`, `Push`, and `Pick`.
-- `task`: Selects which task to run and can be in `Red`, `Reddest`, `Odd`, and `OddGroups`.
-- `num_distractors`: Number of distractor targets/blocks to use in the environment.
+- `policy`: whether to control the robot with the keyboard (`user`) or run a random policy (`random`).
+- `environment`: `Reach`, `Push` or `Pick`.
+- `task`: `Red`, `Reddest`, `Odd` or `OddGroups`.
+- `num_distractors`: the number of distractor targets or blocks, 0 to 4 (at least 2 for `Odd` and 4 for `OddGroups`).
+- `reward_type`: `Sparse` or `Dense`.
+
+## Environments
+```python
+import gym
+import multi_object_fetch  # registers the environments
+
+env = gym.make("PushRed_2Distractors_Dense-v1")
+obs = env.reset()
+obs, reward, done, info = env.step(env.action_space.sample())
+image = env.render(mode="rgb_array", size=(64, 64))
+```
+
+Environment IDs have the form `{Environment}{Task}_{N}Distractors_{Reward}-v1`, with the values listed above.
+
+- `Reach` (50 steps): move the gripper to the target sphere.
+- `Push` (100 steps): push the target block to the goal on the table; the gripper stays closed.
+- `Pick` (100 steps): move the target block to the goal, which floats up to 0.3 m above the table in half of
+  the episodes.
+
+The task decides which object is the target, by its colour:
+
+- `Red`: the target is red; the distractors have other colours.
+- `Reddest`: every object has a different colour; the target is the one closest to red (CIEDE2000).
+- `Odd`: the distractors share one colour; the target has another.
+- `OddGroups`: the distractors form two groups of one colour each; the target has a third.
+
+An episode succeeds (`info["success"]`) when the gripper (Reach) or the target block (Push, Pick) is within 5 cm
+of the target. The `Sparse` reward is -1 until then and 0 after. The `Dense` reward is `exp(-20 d)` for Reach,
+with `d` the distance from the gripper to the target, and `0.9 exp(-20 d_goal) + 0.1 exp(-10 d_gripper)` for
+Push and Pick, with the distances from the target block to the goal and to the gripper.
+
+`env.render(mode="rgb_array", size=(width, height))` returns the front camera's image (512×512 by default);
+`mode="seg"` returns a segmentation mask instead.
+
+## Datasets
+`datasets/generate.py` records episodes of a random policy, for example:
+```
+python datasets/generate.py --environment Push --task Red --dataset_dir ./dataset
+```
+It generates the train, validation and test splits (by default 20000, 2000 and 2000 episodes, divided equally
+among 0 to 4 distractors, or 2 to 4 for `Odd` and 4 for `OddGroups`). Each episode is a folder with an image after the
+reset and after each action (`0.png`, `1.png`, ...; 64×64 by default), `actions.npy` and `rewards.npy`; each action
+is repeated for two steps by default (`--action_repeat`). An existing `--dataset_dir` is deleted first.
 
 ## Credits
 This repository is an extension of the environments in [fetch-block-construction](https://github.com/richardrl/fetch-block-construction).
