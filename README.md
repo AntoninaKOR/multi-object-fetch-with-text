@@ -36,14 +36,14 @@ MuJoCo 4.1 simulates the environments a little differently from 2.1. fetch-block
 runs each simulation in one of three physics modes, chosen with the environment variable
 `FBC_PHYSICS=native|standard|exact` (set it before starting Python, so that subprocesses inherit it):
 
-- `native` (default): plain MuJoCo 4.1, about as fast as mujoco-py 2.1. Reach and Pick tasks still succeed as in
+- `native` (default): plain MuJoCo 4.1, 1.5-2x faster than mujoco-py 2.1. Reach and Pick tasks still succeed as in
   2.1, but trajectories drift from 2.1's, and scripted pushes end differently.
 - `standard`: MuJoCo 2.1's weld, contact margins and convex collider restored, but MuJoCo 4.1's box-box contacts.
   2.1's box-box collider reported half the depth of face-to-face contacts, and since the environments create
-  their blocks inside each other, construction with several blocks differs noticeably from 2.1. About 2x
+  their blocks inside each other, construction with several blocks differs noticeably from 2.1. About 3x
   slower than `native`.
 - `exact`: also 2.1's box-box contacts; the closest to mujoco-py 2.1, for example to evaluate policies trained
-  with it. 4-6x slower than `native` for Push and Pick.
+  with it. 8-10x slower than `native` for Push and Pick.
 
 The measured differences per mode are listed in [tests/PARITY.md](tests/PARITY.md).
 `FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` still selects `exact`, with a deprecation warning.

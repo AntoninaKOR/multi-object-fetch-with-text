@@ -134,24 +134,29 @@ nothing else changed.
 
 ## Speed
 
-Per `env.step` (20 physics steps, no rendering), random actions:
+Per `env.step` (20 physics steps, no rendering), random actions, on apollinaris (AMD Ryzen 5
+4600H), median of three rounds that ran the four engines in turn:
 
 | | Reach, 2 distractors | Push, 1 | Push, 4 | Pick, 2 | Pick, 4 |
 |---|---|---|---|---|---|
-| mujoco-py 2.1 | 0.80 ms | 1.16 ms | 1.84 ms | 1.35 ms | 1.75 ms |
-| `native` | 1.36 ms | 1.54 ms | 1.77 ms | 1.56 ms | 1.69 ms |
-| `standard` | 2.42 ms | 3.01 ms | 3.28 ms | 2.97 ms | 3.10 ms |
-| `exact` | 2.43 ms | 6.52 ms | 10.41 ms | 7.62 ms | 9.83 ms |
+| mujoco-py 2.1 | 0.80 ms | 1.15 ms | 1.84 ms | 1.34 ms | 1.75 ms |
+| `native` | 0.53 ms | 0.71 ms | 0.93 ms | 0.76 ms | 0.88 ms |
+| `standard` | 1.64 ms | 2.24 ms | 2.52 ms | 2.17 ms | 2.27 ms |
+| `exact` | 1.60 ms | 5.61 ms | 9.51 ms | 6.81 ms | 9.00 ms |
 
 A whole Push episode with 4 distractors (100 steps, `env.step` and, if asked,
-`env.render` after every step), in steps per second:
+`env.render` after every step; the port's blocks start at rest), in steps per second:
 
 | | scripted, no frames | 64x64 frames | 256x256 frames | random, no frames | 64x64 | 256x256 |
 |---|---|---|---|---|---|---|
-| mujoco-py 2.1 | 503 | 416 | 373 | 521 | 399 | 327 |
-| `native` | 469 | 389 | 325 | 529 | 383 | 347 |
-| `standard` | 214 | 186 | 156 | 273 | 187 | 179 |
-| `exact` | 95 | 81 | 78 | 93 | 78 | 76 |
+| mujoco-py 2.1 | 504 | 428 | 394 | 525 | 399 | 328 |
+| `native` | 785 | 603 | 561 | 960 | 619 | 515 |
+| `standard` | 261 | 229 | 185 | 361 | 229 | 215 |
+| `exact` | 101 | 88 | 84 | 101 | 84 | 82 |
+
+Absolute times depend on the machine's state: in one of the rounds every `native`
+measurement was about 1.5x slower, close to what an earlier measurement gave for all three
+modes. Times measured side by side compare reliably.
 
 `standard` and `exact` restore 2.1's weld rows, contact margins and inputs in Python on
 every physics step, and `exact` also runs 2.1's box-box collider in Python, whose cost
