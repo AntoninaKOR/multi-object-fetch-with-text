@@ -3,7 +3,7 @@ import numpy as np
 
 from mof_testlib import backend, scenarios
 from mof_testlib.registry import register
-from fetch_block_construction.envs.robotics import rotations
+from fbc.envs.robotics import rotations
 
 CATEGORY = "kinematics"
 

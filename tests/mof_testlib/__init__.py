@@ -6,6 +6,6 @@ The same tests run under two interpreters:
 * the MuJoCo 4.1 port, which is compared against those goldens.
 
 Import :mod:`mof_testlib.bootstrap` before anything that imports ``multi_object_fetch``
-or ``fetch_block_construction``, so the packages under test are the ones selected by
+or ``fbc``, so the packages under test are the ones selected by
 ``MOF_PACKAGE_ROOT`` and ``FBC_PACKAGE_ROOT``.
 """

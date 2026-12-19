@@ -4,7 +4,7 @@ The goldens in `tests/golden/` were recorded with the original code (`master`, c
 `e1c7408`) on mujoco-py 2.1.2.14 / MuJoCo 2.1.0, and the reference reproduces all of
 them (images within two intensity levels on at most 0.1% of pixels: the GPU rasteriser
 is not bit-exact between runs). The port (branch `master_mujoco4`, `mujoco` 4.1.0, and
-fetch-block-construction's MuJoCo 4.1 port) is compared with the tolerances in
+fbc, the MuJoCo 4.1 port of fetch-block-construction) is compared with the tolerances in
 `mof_testlib/tolerances.py`. Each category's default is the target set before porting,
 and the overrides there are the residuals measured below (about 2x, rounded up).
 
@@ -12,7 +12,7 @@ Run `python tests/parity_report.py --keys` under either interpreter for the live
 
 ## What the port changes
 
-- `mujoco_py` is replaced by `fetch_block_construction.envs.robotics.mujoco_compat`,
+- `mujoco_py` is replaced by `fbc.envs.robotics.mujoco_compat`,
   which keeps mujoco-py's `sim` interface, `TextureModder` (skybox noise) included.
   Each simulation owns its rendering context, so the offscreen-buffer binding added in
   `e1c7408` for alternating renders is no longer needed (`render_alternating` checks it).
@@ -23,12 +23,12 @@ Run `python tests/parity_report.py --keys` under either interpreter for the live
   overlapping blocks pushed apart for 10 steps: up to 1.4 m/s with four distractors, a
   jump of up to 7.5 mm in the first step on 2.1). The suite builds every Push and Pick env
   with it off (`scenarios.PARITY_KWARGS`), as 2.1 behaved; `test_port.py` covers the default.
-- The asset cache is keyed by a fingerprint of fetch-block-construction's assets
+- The asset cache is keyed by a fingerprint of fbc's assets
   (`~/.cache/multi_object_fetch/<fingerprint>/`), so the 2.1 and 4.1 assets, which
-  differ, no longer overwrite each other, and an updated fetch-block-construction gets a
+  differ, no longer overwrite each other, and an updated fbc gets a
   fresh copy.
 
-Everything that makes the physics behave like 2.1 lives in fetch-block-construction (see
+Everything that makes the physics behave like 2.1 lives in fbc (see
 its `tests/PARITY.md`): its compat layer restores 2.1's weld rows and contact margins,
 and collides convex pairs as 2.1 did in `standard` and `exact` physics (`FBC_PHYSICS`).
 Box-box contacts are 2.1's only in `exact`. The default, `native`, is plain MuJoCo 4.1.

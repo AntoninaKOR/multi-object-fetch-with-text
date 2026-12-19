@@ -9,7 +9,7 @@ pytestmark = pytest.mark.skipif(
                                  "scene file behind when construction fails")
 
 if not backend.IS_REFERENCE:
-    from fetch_block_construction.envs.robotics import fetch_env
+    from fbc.envs.robotics import fetch_env
     from multi_object_fetch import env as mof_env
 
 # ReachEnv and ManipulateEnv (Push, Pick) each build their own scene.

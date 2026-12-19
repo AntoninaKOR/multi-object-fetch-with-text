@@ -14,7 +14,7 @@ from mof_testlib import backend, bootstrap, scenarios
 pytestmark = pytest.mark.skipif(backend.IS_REFERENCE, reason="tests the MuJoCo 4.1 port")
 
 if not backend.IS_REFERENCE:
-    from fetch_block_construction.envs.robotics import mujoco_compat
+    from fbc.envs.robotics import mujoco_compat
     from multi_object_fetch import env as mof_env
 
 
@@ -75,7 +75,7 @@ def test_asset_fingerprint_follows_contents_not_transient_files(tmp_path):
     (tmp_path / "fetch").mkdir()
     (tmp_path / "fetch" / "shared.xml").write_text("<mujoco/>")
     before = fingerprint(tmp_path)
-    # fetch-block-construction's envs write tmp*.xml into its assets while loading
+    # fbc's envs write tmp*.xml into its assets while loading
     (tmp_path / "fetch" / "tmpk2j4h1.xml").write_text("<mujoco/>")
     (tmp_path / "__pycache__").mkdir()
     (tmp_path / "__pycache__" / "x.pyc").write_bytes(b"\0")
@@ -96,7 +96,7 @@ def test_assets_are_copied_once_into_a_fingerprinted_directory(tmp_path, monkeyp
 
 
 def _fake_assets(tmp_path, monkeypatch):
-    """A fake fetch-block-construction assets tree, with the transient files its envs make."""
+    """A fake fbc assets tree, with the transient files its envs make."""
     package = tmp_path / "package"
     (package / "assets" / "fetch").mkdir(parents=True)
     (package / "assets" / "fetch" / "shared.xml").write_text("<mujoco/>")
@@ -133,7 +133,7 @@ def test_a_failed_copy_leaves_no_partial_directory(tmp_path, monkeypatch):
 
 def test_a_stale_cache_in_the_old_layout_is_ignored(tmp_path, monkeypatch):
     """The 2.1 package copied the assets straight into ~/.cache/multi_object_fetch and
-    never refreshed them; their shared.xml does not fit fetch-block-construction 4.1."""
+    never refreshed them; their shared.xml does not fit fbc."""
     monkeypatch.setenv("HOME", str(tmp_path))
     old = tmp_path / ".cache" / "multi_object_fetch" / "fetch"
     old.mkdir(parents=True)

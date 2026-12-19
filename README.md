@@ -11,28 +11,28 @@ reasoning tasks (Red, Reddest, Odd, OddGroups).
 | **Pick**  |  <img style="width: 128px;" src="docs/images/PickRed.png">  |  <img style="width: 128px;" src="docs/images/PickReddest.png">   | <img style="width: 128px;" src="docs/images/PickOdd.png">  | <img style="width: 128px;" src="docs/images/PickOddGroups.png">  |
 
 ## Installation
-The environments run on the official MuJoCo Python bindings (`mujoco` 4.1) and on the MuJoCo 4.1 port of
+The environments run on the official MuJoCo Python bindings (`mujoco` 4.1) and on fbc, the MuJoCo 4.1 port of
 [fetch-block-construction](https://github.com/maltemosbach/fetch-block-construction), which keeps mujoco-py's
-`env.sim` interface. No MuJoCo binaries, licence key or `LD_LIBRARY_PATH` settings are needed. The port of
-fetch-block-construction is not on GitHub; check it out next to this repository (or set `FBC_DIR` to its checkout).
+`env.sim` interface. No MuJoCo binaries, licence key or `LD_LIBRARY_PATH` settings are needed. fbc is not on
+GitHub; check it out next to this repository (or set `FBC_DIR` to its checkout).
 
 The easiest way to install is to use the provided `create_conda_env.sh` script. This creates a conda environment called `mof` (Python 3.11) with all the necessary dependencies and installs both packages.
 ```
-FBC_DIR=../fetch-block-construction ./create_conda_env.sh
+FBC_DIR=../fbc ./create_conda_env.sh
 conda activate mof
 ```
 Without conda, install both packages into a Python 3.11 environment:
 ```
-pip install -e ../fetch-block-construction
+pip install -e ../fbc
 pip install -e .
 ```
 
 On Linux without a display, rendering uses EGL (set `MUJOCO_GL` to choose another backend). Each environment
-writes its MJCF next to a copy of fetch-block-construction's assets in
+writes its MJCF next to a copy of fbc's assets in
 `~/.cache/multi_object_fetch/<fingerprint>/`; a new version of those assets gets a new copy.
 
 ### Behaviour compared with mujoco-py 2.1
-MuJoCo 4.1 simulates the environments a little differently from 2.1. fetch-block-construction's compat layer
+MuJoCo 4.1 simulates the environments a little differently from 2.1. fbc's compat layer
 runs each simulation in one of three physics modes, chosen with the environment variable
 `FBC_PHYSICS=native|standard|exact` (set it before starting Python, so that subprocesses inherit it):
 

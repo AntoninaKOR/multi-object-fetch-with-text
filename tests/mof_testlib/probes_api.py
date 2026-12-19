@@ -32,7 +32,7 @@ def _files(root):
 
 
 def asset_cache():
-    """Envs copy the fetch-block-construction assets to the cache once and write their
+    """Envs copy the fbc assets to the cache once and write their
     generated XML there only for the time it takes to load it."""
     source = _files(bootstrap.FBC_DIR / "envs" / "robotics" / "assets")
     out = {}

@@ -3,12 +3,12 @@ import random
 import os
 import gym
 import numpy as np
-from fetch_block_construction.envs.robotics.fetch.construction import FetchBlockConstructionEnv
-from fetch_block_construction.envs.robotics import fetch_env
+from fbc.envs.robotics.fetch.construction import FetchBlockConstructionEnv
+from fbc.envs.robotics import fetch_env
 from gym import utils as gym_utils
 from typing import Dict, Any
 from multi_object_fetch.assets.generate_multi_camera_xml import generate_multi_camera_xml
-from fetch_block_construction.envs.robotics.mujoco_compat import TextureModder
+from fbc.envs.robotics.mujoco_compat import TextureModder
 from colormath.color_objects import sRGBColor, LabColor
 from colormath.color_conversions import convert_color
 import functools
@@ -22,7 +22,7 @@ from importlib.resources import files
 @functools.lru_cache(maxsize=None)
 def _assets_fingerprint(source: Path) -> str:
     """A hash of the asset files' paths and contents. Leaves out bytecode and the tmp*.xml
-    files that fetch-block-construction's own environments write there while loading."""
+    files that fbc's own environments write there while loading."""
     digest = hashlib.sha256()
     for path in sorted(p for p in source.rglob("*") if p.is_file()):
         relative = path.relative_to(source)
@@ -34,7 +34,7 @@ def _assets_fingerprint(source: Path) -> str:
 
 def _copy_if_present(source, target):
     """shutil.copy2, skipping a file deleted since its directory was listed: the tmp*.xml
-    files that fetch-block-construction's environments write and delete in its assets."""
+    files that fbc's environments write and delete in its assets."""
     try:
         return shutil.copy2(source, target)
     except FileNotFoundError:
@@ -42,14 +42,14 @@ def _copy_if_present(source, target):
 
 
 def prepare_fetch_assets() -> Path:
-    """A copy of fetch-block-construction's assets, next to which env XML can be written.
+    """A copy of fbc's assets, next to which env XML can be written.
 
     The copy lives in ~/.cache/multi_object_fetch/<fingerprint of the assets>, so another
     version of fetch-block-construction (such as the mujoco-py 2.1 one, whose shared.xml
     differs) gets its own copy instead of a stale one. It is copied to a temporary name and
     renamed, so environments created in parallel never see a partial copy.
     """
-    source = Path(str(files("fetch_block_construction.envs.robotics") / "assets"))
+    source = Path(str(files("fbc.envs.robotics") / "assets"))
     cache_dir = Path.home() / ".cache" / "multi_object_fetch" / _assets_fingerprint(source)
     if not (cache_dir / "fetch").is_dir():
         cache_dir.parent.mkdir(parents=True, exist_ok=True)

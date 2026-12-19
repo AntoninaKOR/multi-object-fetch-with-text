@@ -1,17 +1,21 @@
-"""Select which copies of ``multi_object_fetch`` and ``fetch_block_construction`` are under test.
+"""Select which copies of ``multi_object_fetch`` and ``fbc`` are under test.
 
 ``MOF_PACKAGE_ROOT`` names a directory that contains the ``multi_object_fetch`` package
 (the mujoco-py 2.1 reference or the port). It defaults to the repository that holds
-this test suite. ``FBC_PACKAGE_ROOT``, if set, does the same for
-``fetch_block_construction``; otherwise the installed one is used.
+this test suite. ``FBC_PACKAGE_ROOT``, if set, does the same for ``fbc``, or for the
+mujoco-py 2.1 reference of it, which keeps the original name ``fetch_block_construction``;
+otherwise the installed ``fbc`` is used. The tests import it as ``fbc``; under the
+reference, ``fbc`` and its modules are the reference's.
 
 ``HOME`` is redirected to a temporary directory before anything is imported: the
 environments copy their assets to ``~/.cache/multi_object_fetch``, and the tests must
 neither read a stale copy nor leave one behind.
 """
 import atexit
+import importlib
 import os
 import pathlib
+import pkgutil
 import shutil
 import sys
 import tempfile
@@ -37,7 +41,23 @@ for _position, _path in enumerate(p for p in (PACKAGE_ROOT, FBC_ROOT, TESTS_DIR)
         sys.path.remove(str(_path))
     sys.path.insert(_position, str(_path))
 
-import fetch_block_construction  # noqa: E402
+FBC_NAME = "fbc" if FBC_ROOT is None or (FBC_ROOT / "fbc").is_dir() else "fetch_block_construction"
+
+
+def _import_as_fbc(name):
+    """Import package ``name`` and make it and its modules importable as ``fbc``."""
+    package = importlib.import_module(name)
+    if name != "fbc":
+        sys.modules["fbc"] = package
+        for module in pkgutil.walk_packages(package.__path__, name + "."):
+            try:
+                sys.modules["fbc" + module.name[len(name):]] = importlib.import_module(module.name)
+            except Exception:  # noqa: BLE001  (modules the tests never import, such as hand/*)
+                pass
+    return package
+
+
+fbc = _import_as_fbc(FBC_NAME)
 import multi_object_fetch  # noqa: E402  (registers the gym envs)
 
 
@@ -49,7 +69,7 @@ def _check_origin(module, root, variable):
 
 
 MOF_DIR = _check_origin(multi_object_fetch, PACKAGE_ROOT, "MOF_PACKAGE_ROOT")
-FBC_DIR = _check_origin(fetch_block_construction, FBC_ROOT, "FBC_PACKAGE_ROOT")
+FBC_DIR = _check_origin(fbc, FBC_ROOT, "FBC_PACKAGE_ROOT")
 
 
 def subprocess_env():

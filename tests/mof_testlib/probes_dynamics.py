@@ -4,7 +4,7 @@ import numpy as np
 from mof_testlib import backend, goldens, scenarios
 from mof_testlib.goldens import KeyResult, Tol
 from mof_testlib.registry import register, register_inputs
-from fetch_block_construction.envs.robotics import rotations
+from fbc.envs.robotics import rotations
 
 RENDER_SIZE = (16, 16)  # rendering moves the target0 site to the goal (FetchEnv._render_callback)
 

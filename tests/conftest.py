@@ -10,5 +10,5 @@ registry.load_all()
 
 def pytest_report_header(config):
     from mof_testlib.bootstrap import FBC_DIR, MOF_DIR
-    return [f"multi_object_fetch under test: {MOF_DIR}", f"fetch_block_construction under test: {FBC_DIR}",
+    return [f"multi_object_fetch under test: {MOF_DIR}", f"fbc under test: {FBC_DIR}",
             f"simulator backend: {backend.BACKEND}"]

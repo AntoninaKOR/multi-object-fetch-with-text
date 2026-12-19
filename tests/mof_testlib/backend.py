@@ -38,7 +38,7 @@ if IS_REFERENCE:
     _engine = _fn
 else:
     import mujoco
-    from fetch_block_construction.envs.robotics import mujoco_compat as compat
+    from fbc.envs.robotics import mujoco_compat as compat
 
     _OBJ = {
         "body": mujoco.mjtObj.mjOBJ_BODY,

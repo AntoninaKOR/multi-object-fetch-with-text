@@ -1,4 +1,4 @@
-from fetch_block_construction.envs.robotics.fetch.colors import get_colors
+from fbc.envs.robotics.fetch.colors import get_colors
 BASIC_COLORS = ["0 1 0", "1 1 0", "0.2 0.8 0.8", "0.8 0.2 0.8", "1.0 0.0 0.0", "0 0 0"]
 
 base = '''
