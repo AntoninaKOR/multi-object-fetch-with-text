@@ -96,6 +96,11 @@ PARSER_CASES = {
     "bad_environment": ["--environment", "Slide"],
     "bad_task": ["--task", "Blue"],
     "bad_number": ["--num_distractors", "two"],
+    "stack_onto2fixed_maniskill": ["--environment", "Stack", "--task", "Onto2Fixed", "--reward_type", "ManiSkill"],
+    "reach_multicolorshape_staged": ["--task", "MulticolorShape", "--reward_type", "Staged", "--num_distractors", "4"],
+    "push_multicolor": ["--environment", "Push", "--task", "Multicolor"],
+    "bad_reward": ["--reward_type", "Shaped"],
+    "bad_stack_task": ["--environment", "Stack", "--task", "Onto3"],
 }
 
 

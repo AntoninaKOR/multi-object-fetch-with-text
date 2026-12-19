@@ -3,6 +3,9 @@ import os
 import pickle
 import re
 import shutil
+import subprocess
+import sys
+import zipfile
 
 import gym
 import numpy as np
@@ -156,3 +159,19 @@ def test_exact_physics_reaches_the_environments(monkeypatch):
         monkeypatch.setattr(mujoco_compat, "PHYSICS", physics)
         heights[physics] = scenarios.make_unwrapped("Pick", "Red", 0).height_offset
     assert heights["exact"] < heights["standard"] - 1e-4
+
+
+def test_a_built_wheel_carries_the_data_files(tmp_path):
+    """Not only editable installs: the language cache, sentences and meshes are package data."""
+    source = tmp_path / "source"   # a copy: building writes build/ next to setup.py
+    shutil.copytree(bootstrap.PACKAGE_ROOT / "multi_object_fetch", source / "multi_object_fetch",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copy2(bootstrap.PACKAGE_ROOT / "setup.py", source)
+    subprocess.run([sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation", "-q",
+                    "-w", str(tmp_path / "dist"), str(source)], check=True, capture_output=True, timeout=600)
+    wheel, = (tmp_path / "dist").glob("multi_object_fetch-*.whl")
+    names = set(zipfile.ZipFile(wheel).namelist())
+    for name in ("multi_object_fetch/language/embeds.pkl", "multi_object_fetch/language/sentences.txt",
+                 "multi_object_fetch/assets/meshes/moon.stl", "multi_object_fetch/assets/meshes/star.stl",
+                 "multi_object_fetch/assets/meshes/pentagon.stl"):
+        assert name in names

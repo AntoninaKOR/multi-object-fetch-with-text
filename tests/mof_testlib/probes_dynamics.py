@@ -1,4 +1,7 @@
 """Probes for time integration: env construction, reset, single steps, rollouts, full tasks."""
+import json
+
+import gym
 import numpy as np
 
 from mof_testlib import backend, goldens, scenarios
@@ -32,11 +35,48 @@ INITS = {
     "pick_red_n2": ("Pick", "Red", 2),
     "pick_reddest_n4": ("Pick", "Reddest", 4),
     "pick_oddgroups_n4": ("Pick", "OddGroups", 4),
+    "reach_multicolor_n2": ("Reach", "Multicolor", 2),
+    "push_multicolor_n3": ("Push", "Multicolor", 3),
+    "pick_multicolor_n4": ("Pick", "Multicolor", 4),
+    "reach_shape_n0": ("Reach", "MulticolorShape", 0),
+    "reach_shape_n4": ("Reach", "MulticolorShape", 4),
+    "reach_shape_train_n1": ("Reach", "MulticolorShape_Train", 1),
+    "reach_shape_val_n4": ("Reach", "MulticolorShape_Val", 4),
+    "stack_onto1_n0": ("Stack", "Onto1", 0),
+    "stack_onto1fixed_n2": ("Stack", "Onto1Fixed", 2),
+    "stack_onto2_n1": ("Stack", "Onto2", 1),
+    "stack_onto2fixed_n4": ("Stack", "Onto2Fixed", 4),
 }
+
+# Model fields that the tasks of the dev branch set at every reset: shapes (site type,
+# twist, visibility), mesh bodies that follow their sites, welded tower blocks.
+EPISODE_MODEL_FIELDS = ("site_type", "site_quat", "site_group", "site_rgba", "geom_group", "geom_rgba",
+                        "body_pos", "body_quat")
 
 
 def _optional(value):
     return None if value is None else np.array(value)
+
+
+def episode_state(env):
+    """What a reset chose besides the physics state: the instruction, the instructed
+    colour / shape, and the model fields it set; with the world poses that follow."""
+    sim = env.sim
+    out = {
+        "instruction": np.array(env.instruction),
+        "target_color": np.array(env.target_color),
+        "target_shape": np.array(env.target_shape),
+        "mesh_shapes": np.array(json.dumps(getattr(env, "mesh_shapes", {}), sort_keys=True)),
+        "model": {f: backend.model_field(sim, f) for f in EPISODE_MODEL_FIELDS},
+        "site_xpos": backend.data_field(sim, "site_xpos"),
+        "site_xmat": backend.data_field(sim, "site_xmat"),
+        "body_xpos": backend.data_field(sim, "xpos"),
+        "body_xquat": backend.data_field(sim, "xquat"),
+    }
+    if hasattr(env, "base_color"):
+        out["base_color"] = np.array(env.base_color)
+        out["base_start_xy"] = np.array(env.base_start_xy)
+    return out
 
 
 def init_state(environment, task, num_distractors):
@@ -65,6 +105,7 @@ def init_state(environment, task, num_distractors):
             # Colours come from the env's RNG only, and so does what the RNG yields next.
             "colors": {"site_rgba": backend.model_field(sim, "site_rgba"),
                        "geom_rgba": backend.model_field(sim, "geom_rgba")},
+            "episode": episode_state(env),
             "rng_next": np.array(env.np_random.randint(2 ** 31)),
         }
     return out
@@ -84,6 +125,8 @@ STEP_SOURCES = {
     "push": ("Push", "Red", 1, "controller", 1, 90, 6),
     "pick": ("Pick", "Red", 1, "controller", 0, 60, 4),
     "pick_random": ("Pick", "Odd", 3, "random", 4, 30, 3),
+    "stack": ("Stack", "Onto2", 1, "stack_plan", 1, 128, 4),
+    "stack_fixed": ("Stack", "Onto1Fixed", 2, "stack_plan", 2, 128, 4),
 }
 
 
@@ -105,6 +148,7 @@ def generate_step_states(source):
             captured[f"s{len(captured):03d}"] = {
                 "state": backend.get_full_state(env.sim),
                 "site_pos": _site_pos(env.sim),
+                "body_pos": backend.model_field(env.sim, "body_pos"),  # welded blocks move with it
                 "goal": np.array(env.goal),
                 "action": np.array(action, dtype=float),
                 "phase": np.array(phase),
@@ -113,6 +157,15 @@ def generate_step_states(source):
 
     if kind == "controller":
         scenarios.run_controller(env, obs, steps, record_states=capture, render_size=RENDER_SIZE)
+    elif kind == "stack_plan":   # the whole plan (steps = its length, 128)
+        t = 0
+        for pos, gripper, n in scenarios.stack_plan(env.sim.data.get_site_xpos("object0").copy(), env.goal.copy()):
+            for _ in range(n):
+                action = scenarios.move_towards(env, pos, gripper)
+                capture(t, obs, action, "plan")
+                env.step(action)
+                env.render(mode="rgb_array", size=RENDER_SIZE)
+                t += 1
     else:
         for t, action in enumerate(scenarios.script_random(seed, steps)):
             capture(t, obs, action, "random")
@@ -138,6 +191,7 @@ def _unflatten_states(flat):
 def _inject(env, rec):
     m, _ = backend.raw(env.sim)
     m.site_pos[:] = rec["site_pos"]
+    m.body_pos[:] = rec["body_pos"]
     backend.inject_state(env.sim, rec["state"])
     env.goal = np.array(rec["goal"])
 
@@ -166,6 +220,7 @@ def step_env(source):
     """One env.step (20 substeps, observation, reward, success) from each recorded state."""
     states = _unflatten_states(goldens.load(f"inputs__step_{source}"))
     env = _make_source_env(source)
+    scenarios.reset(env, 0)  # step() reports the episode's instructed colour, set by reset()
     out = {}
     for key, rec in states.items():
         _inject(env, rec)
@@ -222,6 +277,10 @@ ROLLOUTS = {
     "pick_table_press": ("rollout_contact", "Pick", "Red", 0, 0, scenarios.script_table_press),
     "pick_random": ("rollout_contact", "Pick", "Red", 2, 5, lambda: scenarios.script_random(5, 40)),
     "push_random": ("rollout_contact", "Push", "Red", 1, 1, lambda: scenarios.script_random(6, 30)),
+    "shape_reach_axes": ("rollout", "Reach", "MulticolorShape", 2, 0, scenarios.script_axes),
+    "multicolor_push_random": ("rollout_contact", "Push", "Multicolor", 2, 3, lambda: scenarios.script_random(7, 30)),
+    "stack_random": ("rollout_contact", "Stack", "Onto1", 1, 2, lambda: scenarios.script_random(8, 40)),
+    "stack_fixed_random": ("rollout_contact", "Stack", "Onto2Fixed", 0, 4, lambda: scenarios.script_random(9, 40)),
 }
 
 
@@ -266,15 +325,20 @@ TASKS = {
     "pick_reddest_n3_s0": ("Pick", "Reddest", 3, "Dense", 0, True),
     "pick_oddgroups_n4_s0": ("Pick", "OddGroups", 4, "Sparse", 0, True),
     "pick_red_n1_s0_norender": ("Pick", "Red", 1, "Dense", 0, False),
+    "reach_multicolor_n2_s0": ("Reach", "Multicolor", 2, "Dense", 0, True),
+    "push_multicolor_n2_s1": ("Push", "Multicolor", 2, "Dense", 1, True),
+    "pick_multicolor_n3_s0": ("Pick", "Multicolor", 3, "Sparse", 0, True),
+    "reach_shape_n4_s0": ("Reach", "MulticolorShape", 4, "Sparse", 0, True),
+    "reach_shape_val_n2_s1": ("Reach", "MulticolorShape_Val", 2, "Dense", 1, False),
 }
-TASK_STEPS = {"Reach": 50, "Push": 100, "Pick": 100}  # the registered max_episode_steps
 
 
 def task(name):
     environment, task_name, num_distractors, reward_type, seed, render = TASKS[name]
     env = scenarios.make_unwrapped(environment, task_name, num_distractors, reward_type)
     obs = scenarios.reset(env, seed)
-    final_obs, trace = scenarios.run_controller(env, obs, TASK_STEPS[environment],
+    steps = gym.spec(scenarios.env_id(environment, task_name, num_distractors, reward_type)).max_episode_steps
+    final_obs, trace = scenarios.run_controller(env, obs, steps,
                                                 render_size=RENDER_SIZE if render else None)
     success = trace["success"]
     first = np.nonzero(success)[0]

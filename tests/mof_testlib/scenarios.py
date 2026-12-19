@@ -6,6 +6,8 @@ import gym
 
 ENVIRONMENTS = ("Reach", "Push", "Pick")
 TASKS = ("Red", "Reddest", "Odd", "OddGroups")
+STACK_TASKS = ("Onto1", "Onto1Fixed", "Onto2", "Onto2Fixed")
+STACK_REWARDS = ("Sparse", "Dense", "Staged", "ManiSkill")
 
 # Layout of the "observation" vector (fetch_env.FetchEnv._get_obs): the robot, then
 # object0 only (Push and Pick).
@@ -16,7 +18,9 @@ OBJECT_HALF_SIZE = 0.045
 
 
 def env_id(environment, task="Red", num_distractors=2, reward_type="Dense"):
-    return f"{environment}{task}_{num_distractors}Distractors_{reward_type}-v1"
+    """A task with a split suffix ("MulticolorShape_Train") names that split's env."""
+    task, _, split = task.partition("_")
+    return f"{environment}{task}_{num_distractors}Distractors_{reward_type}{'_' + split if split else ''}-v1"
 
 
 # The port starts Push and Pick blocks at rest after a reset by default; 2.1's environments kept
@@ -254,6 +258,34 @@ def run_controller(env, obs, max_steps, record_states=None, render_size=None):
         trace["grip"].append(grip_pos(obs))
         trace["action"].append(action)
     return obs, {k: np.array(v) for k, v in trace.items()}
+
+
+# --------------------------------------------------------------------------------------
+# Waypoint plans (as in the dev branch's tests/test_metrics_info.py): the gripper moves
+# toward each (position, gripper command, steps) waypoint in turn.
+# --------------------------------------------------------------------------------------
+
+def move_towards(env, pos, gripper):
+    grip = env.sim.data.get_site_xpos("robot0:grip")
+    return np.append(np.clip((np.asarray(pos) - grip) / 0.05, -1, 1), gripper)
+
+
+def stack_plan(obj, goal):
+    """Grasp object0, carry it above the goal, lower it onto the base, let go, back off."""
+    above = goal + [0, 0, 0.08]
+    approach = obj + [0, 0, max(0.1, goal[2] - obj[2])]
+    lift = obj + [0, 0, max(0.2, above[2] - obj[2])]
+    return [(approach, 1.0, 15), (obj, 1.0, 15), (obj, -1.0, 8), (lift, -1.0, 15),
+            (above, -1.0, 30), (goal, -1.0, 20), (goal, 1.0, 10), (above, 1.0, 15)]
+
+
+def follow_plan(env, plan, on_step):
+    """Step an unwrapped env through ``plan``; ``on_step(action, obs, reward, done, info)``
+    after every step."""
+    for pos, gripper, steps in plan:
+        for _ in range(steps):
+            action = move_towards(env, pos, gripper)
+            on_step(action, *env.step(action))
 
 
 def kind_of(env):

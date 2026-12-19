@@ -109,6 +109,9 @@ MODELS = {
     "pick_n0": ("Pick", "Red", 0, {}),
     "pick_n4": ("Pick", "OddGroups", 4, {}),
     "pick_n2_simplified": ("Pick", "Red", 2, {"robot_configuration": "simplified"}),
+    "reach_shape_n2": ("Reach", "MulticolorShape", 2, {}),
+    "stack_onto1fixed_n1": ("Stack", "Onto1Fixed", 1, {}),
+    "stack_onto2_n2": ("Stack", "Onto2", 2, {}),
 }
 
 for _name, (_env, _task, _n, _kw) in MODELS.items():

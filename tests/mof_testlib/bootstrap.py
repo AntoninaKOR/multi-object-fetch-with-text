@@ -15,7 +15,6 @@ import atexit
 import importlib
 import os
 import pathlib
-import pkgutil
 import shutil
 import sys
 import tempfile
@@ -45,15 +44,27 @@ FBC_NAME = "fbc" if FBC_ROOT is None or (FBC_ROOT / "fbc").is_dir() else "fetch_
 
 
 def _import_as_fbc(name):
-    """Import package ``name`` and make it and its modules importable as ``fbc``."""
+    """Import package ``name`` and make it and its modules importable as ``fbc``: the same
+    module objects, so that patching ``fbc.x.y`` patches what the environments use.
+
+    The modules are found on disk: the reference's ``envs`` has no ``__init__.py`` (a
+    namespace package), which ``pkgutil.walk_packages`` does not descend into."""
     package = importlib.import_module(name)
-    if name != "fbc":
-        sys.modules["fbc"] = package
-        for module in pkgutil.walk_packages(package.__path__, name + "."):
-            try:
-                sys.modules["fbc" + module.name[len(name):]] = importlib.import_module(module.name)
-            except Exception:  # noqa: BLE001  (modules the tests never import, such as hand/*)
-                pass
+    if name == "fbc":
+        return package
+    sys.modules["fbc"] = package
+    root = pathlib.Path(package.__file__).parent
+    modules = set()
+    for path in root.rglob("*.py"):
+        parts = path.relative_to(root).with_suffix("").parts
+        parts = parts[:-1] if parts[-1] == "__init__" else parts
+        if "__pycache__" not in parts:
+            modules.update(parts[:k] for k in range(1, len(parts) + 1))  # with the packages above
+    for parts in sorted(modules, key=len):   # packages before their modules
+        try:
+            sys.modules[".".join(("fbc",) + parts)] = importlib.import_module(".".join((name,) + parts))
+        except Exception:  # noqa: BLE001  (modules the tests never import, such as hand/*)
+            pass
     return package
 
 

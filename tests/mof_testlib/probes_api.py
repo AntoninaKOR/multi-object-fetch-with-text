@@ -82,9 +82,8 @@ def time_limit():
 
 def error_paths():
     out = {}
-    env = scenarios.make("Reach", "Red", 1, task="Blue").unwrapped
-    out["reach_bad_task_reset"] = _outcome(env.reset)
-    out["pick_bad_task_reset"] = _outcome(lambda: scenarios.make("Pick", "Red", 1, task="Blue").reset())
+    out["reach_bad_task"] = _outcome(lambda: scenarios.make("Reach", "Red", 1, task="Blue").reset())
+    out["pick_bad_task"] = _outcome(lambda: scenarios.make("Pick", "Red", 1, task="Blue").reset())
     for obs_type in ("dictimage", "np", "nonsense"):
         out[f"obs_type_{obs_type}"] = _outcome(lambda t=obs_type: scenarios.make("Reach", "Red", 1, obs_type=t))
     out["reach_5_distractors"] = _outcome(lambda: scenarios.make("Reach", "Red", 1, num_distractors=5))

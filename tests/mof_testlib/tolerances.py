@@ -35,6 +35,7 @@ PORT_POLICIES = {
         ("num_frames", EXACT), ("*_equal", EXACT), ("*_differs_from_*", EXACT),
         ("phys/*", Tol(atol=1e-3))) + _SOLVER),
     "api": Policy(EXACT, overrides=(("*phys/*", Tol(atol=5e-4)),)),
+    "info": Policy(Tol(atol=2e-3)),  # compare_info applies its own per-step tolerances
 }
 
 # Text substitutions the port makes in the generated MJCF, applied to the 2.1 golden

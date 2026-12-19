@@ -40,4 +40,4 @@ def names(category):
 def load_all():
     """Import every probe module so the registry is complete."""
     from mof_testlib import (probes_pure, probes_model, probes_kinematics,  # noqa: F401
-                             probes_dynamics, probes_render, probes_api)
+                             probes_dynamics, probes_render, probes_api, probes_text)

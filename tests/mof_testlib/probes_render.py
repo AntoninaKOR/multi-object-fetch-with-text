@@ -212,3 +212,25 @@ register("render_table_color", CATEGORY, table_color, compare=compare_render,
          compare_pinned=compare_render_pinned)
 register("render_skybox_noise", CATEGORY, skybox_noise, compare=compare_render,
          compare_pinned=compare_render_pinned)
+# The dev branch's scenes: mesh shapes (hidden ones in group 3, which must not be drawn,
+# not even in the label image), twisted cubes, Stack towers (free and welded).
+register("render_shape_frontview", CATEGORY,
+         lambda: frames("Reach", "MulticolorShape", 4, 0, [(96, 96)], [(64, 64)]),
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
+register("render_shape_topview", CATEGORY,
+         lambda: frames("Reach", "MulticolorShape", 3, 5, [(64, 64)], [(64, 64)], viewpoint="topview"),
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
+register("render_multicolor_pick", CATEGORY,
+         lambda: frames("Pick", "Multicolor", 3, 2, [(64, 64)], [(64, 64)], steps=3),
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
+register("render_stack_frontview", CATEGORY,
+         lambda: frames("Stack", "Onto2", 2, 1, [(64, 64)], [(64, 64)], steps=3),
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
+register("render_stack_fixed_topview", CATEGORY,
+         lambda: frames("Stack", "Onto1Fixed", 1, 3, [(64, 64)], [(64, 64)], viewpoint="topview"),
+         compare=compare_render,
+         compare_pinned=compare_render_pinned)
