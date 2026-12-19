@@ -2,7 +2,8 @@
 # Create the conda environment from environment.yml and install into it fbc, the MuJoCo 4.1
 # port of fetch-block-construction, and this package (both in editable mode).
 #
-# fbc is not on GitHub: FBC_DIR names its checkout (default: ../fbc).
+# FBC_DIR names fbc's checkout (default: ../fbc), cloned from
+# https://github.com/ugadiarov-la-phystech-edu/fbc
 
 CONDA_ENV_NAME=$(head -1 ./environment.yml | cut -f2 -d' ')
 FBC_DIR="${FBC_DIR:-../fbc}"
