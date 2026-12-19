@@ -1,0 +1,374 @@
+reach the red object
+reach the reddest object
+reach the odd one out
+push the red object
+push the reddest object
+push the odd one out
+pick up the red object
+pick up the reddest object
+pick up the odd one out
+reach the green object
+reach the dark slate gray object
+reach the saddle brown object
+reach the midnight blue object
+reach the dark green object
+reach the dark khaki object
+reach the turquoise object
+reach the orange object
+reach the yellow object
+reach the violet red object
+reach the blue object
+reach the spring green object
+reach the thistle object
+reach the magenta object
+reach the dodger blue object
+push the green object
+push the dark slate gray object
+push the saddle brown object
+push the midnight blue object
+push the dark green object
+push the dark khaki object
+push the turquoise object
+push the orange object
+push the yellow object
+push the violet red object
+push the blue object
+push the spring green object
+push the thistle object
+push the magenta object
+push the dodger blue object
+pick up the green object
+pick up the dark slate gray object
+pick up the saddle brown object
+pick up the midnight blue object
+pick up the dark green object
+pick up the dark khaki object
+pick up the turquoise object
+pick up the orange object
+pick up the yellow object
+pick up the violet red object
+pick up the blue object
+pick up the spring green object
+pick up the thistle object
+pick up the magenta object
+pick up the dodger blue object
+put the blue block on the dark green block
+put the blue block on the dark khaki block
+put the blue block on the dark slate gray block
+put the blue block on the dodger blue block
+put the blue block on the green block
+put the blue block on the magenta block
+put the blue block on the midnight blue block
+put the blue block on the orange block
+put the blue block on the red block
+put the blue block on the saddle brown block
+put the blue block on the spring green block
+put the blue block on the thistle block
+put the blue block on the turquoise block
+put the blue block on the violet red block
+put the blue block on the yellow block
+put the dark green block on the blue block
+put the dark green block on the dark khaki block
+put the dark green block on the dark slate gray block
+put the dark green block on the dodger blue block
+put the dark green block on the green block
+put the dark green block on the magenta block
+put the dark green block on the midnight blue block
+put the dark green block on the orange block
+put the dark green block on the red block
+put the dark green block on the saddle brown block
+put the dark green block on the spring green block
+put the dark green block on the thistle block
+put the dark green block on the turquoise block
+put the dark green block on the violet red block
+put the dark green block on the yellow block
+put the dark khaki block on the blue block
+put the dark khaki block on the dark green block
+put the dark khaki block on the dark slate gray block
+put the dark khaki block on the dodger blue block
+put the dark khaki block on the green block
+put the dark khaki block on the magenta block
+put the dark khaki block on the midnight blue block
+put the dark khaki block on the orange block
+put the dark khaki block on the red block
+put the dark khaki block on the saddle brown block
+put the dark khaki block on the spring green block
+put the dark khaki block on the thistle block
+put the dark khaki block on the turquoise block
+put the dark khaki block on the violet red block
+put the dark khaki block on the yellow block
+put the dark slate gray block on the blue block
+put the dark slate gray block on the dark green block
+put the dark slate gray block on the dark khaki block
+put the dark slate gray block on the dodger blue block
+put the dark slate gray block on the green block
+put the dark slate gray block on the magenta block
+put the dark slate gray block on the midnight blue block
+put the dark slate gray block on the orange block
+put the dark slate gray block on the red block
+put the dark slate gray block on the saddle brown block
+put the dark slate gray block on the spring green block
+put the dark slate gray block on the thistle block
+put the dark slate gray block on the turquoise block
+put the dark slate gray block on the violet red block
+put the dark slate gray block on the yellow block
+put the dodger blue block on the blue block
+put the dodger blue block on the dark green block
+put the dodger blue block on the dark khaki block
+put the dodger blue block on the dark slate gray block
+put the dodger blue block on the green block
+put the dodger blue block on the magenta block
+put the dodger blue block on the midnight blue block
+put the dodger blue block on the orange block
+put the dodger blue block on the red block
+put the dodger blue block on the saddle brown block
+put the dodger blue block on the spring green block
+put the dodger blue block on the thistle block
+put the dodger blue block on the turquoise block
+put the dodger blue block on the violet red block
+put the dodger blue block on the yellow block
+put the green block on the blue block
+put the green block on the dark green block
+put the green block on the dark khaki block
+put the green block on the dark slate gray block
+put the green block on the dodger blue block
+put the green block on the magenta block
+put the green block on the midnight blue block
+put the green block on the orange block
+put the green block on the red block
+put the green block on the saddle brown block
+put the green block on the spring green block
+put the green block on the thistle block
+put the green block on the turquoise block
+put the green block on the violet red block
+put the green block on the yellow block
+put the magenta block on the blue block
+put the magenta block on the dark green block
+put the magenta block on the dark khaki block
+put the magenta block on the dark slate gray block
+put the magenta block on the dodger blue block
+put the magenta block on the green block
+put the magenta block on the midnight blue block
+put the magenta block on the orange block
+put the magenta block on the red block
+put the magenta block on the saddle brown block
+put the magenta block on the spring green block
+put the magenta block on the thistle block
+put the magenta block on the turquoise block
+put the magenta block on the violet red block
+put the magenta block on the yellow block
+put the midnight blue block on the blue block
+put the midnight blue block on the dark green block
+put the midnight blue block on the dark khaki block
+put the midnight blue block on the dark slate gray block
+put the midnight blue block on the dodger blue block
+put the midnight blue block on the green block
+put the midnight blue block on the magenta block
+put the midnight blue block on the orange block
+put the midnight blue block on the red block
+put the midnight blue block on the saddle brown block
+put the midnight blue block on the spring green block
+put the midnight blue block on the thistle block
+put the midnight blue block on the turquoise block
+put the midnight blue block on the violet red block
+put the midnight blue block on the yellow block
+put the orange block on the blue block
+put the orange block on the dark green block
+put the orange block on the dark khaki block
+put the orange block on the dark slate gray block
+put the orange block on the dodger blue block
+put the orange block on the green block
+put the orange block on the magenta block
+put the orange block on the midnight blue block
+put the orange block on the red block
+put the orange block on the saddle brown block
+put the orange block on the spring green block
+put the orange block on the thistle block
+put the orange block on the turquoise block
+put the orange block on the violet red block
+put the orange block on the yellow block
+put the red block on the blue block
+put the red block on the dark green block
+put the red block on the dark khaki block
+put the red block on the dark slate gray block
+put the red block on the dodger blue block
+put the red block on the green block
+put the red block on the magenta block
+put the red block on the midnight blue block
+put the red block on the orange block
+put the red block on the saddle brown block
+put the red block on the spring green block
+put the red block on the thistle block
+put the red block on the turquoise block
+put the red block on the violet red block
+put the red block on the yellow block
+put the saddle brown block on the blue block
+put the saddle brown block on the dark green block
+put the saddle brown block on the dark khaki block
+put the saddle brown block on the dark slate gray block
+put the saddle brown block on the dodger blue block
+put the saddle brown block on the green block
+put the saddle brown block on the magenta block
+put the saddle brown block on the midnight blue block
+put the saddle brown block on the orange block
+put the saddle brown block on the red block
+put the saddle brown block on the spring green block
+put the saddle brown block on the thistle block
+put the saddle brown block on the turquoise block
+put the saddle brown block on the violet red block
+put the saddle brown block on the yellow block
+put the spring green block on the blue block
+put the spring green block on the dark green block
+put the spring green block on the dark khaki block
+put the spring green block on the dark slate gray block
+put the spring green block on the dodger blue block
+put the spring green block on the green block
+put the spring green block on the magenta block
+put the spring green block on the midnight blue block
+put the spring green block on the orange block
+put the spring green block on the red block
+put the spring green block on the saddle brown block
+put the spring green block on the thistle block
+put the spring green block on the turquoise block
+put the spring green block on the violet red block
+put the spring green block on the yellow block
+put the thistle block on the blue block
+put the thistle block on the dark green block
+put the thistle block on the dark khaki block
+put the thistle block on the dark slate gray block
+put the thistle block on the dodger blue block
+put the thistle block on the green block
+put the thistle block on the magenta block
+put the thistle block on the midnight blue block
+put the thistle block on the orange block
+put the thistle block on the red block
+put the thistle block on the saddle brown block
+put the thistle block on the spring green block
+put the thistle block on the turquoise block
+put the thistle block on the violet red block
+put the thistle block on the yellow block
+put the turquoise block on the blue block
+put the turquoise block on the dark green block
+put the turquoise block on the dark khaki block
+put the turquoise block on the dark slate gray block
+put the turquoise block on the dodger blue block
+put the turquoise block on the green block
+put the turquoise block on the magenta block
+put the turquoise block on the midnight blue block
+put the turquoise block on the orange block
+put the turquoise block on the red block
+put the turquoise block on the saddle brown block
+put the turquoise block on the spring green block
+put the turquoise block on the thistle block
+put the turquoise block on the violet red block
+put the turquoise block on the yellow block
+put the violet red block on the blue block
+put the violet red block on the dark green block
+put the violet red block on the dark khaki block
+put the violet red block on the dark slate gray block
+put the violet red block on the dodger blue block
+put the violet red block on the green block
+put the violet red block on the magenta block
+put the violet red block on the midnight blue block
+put the violet red block on the orange block
+put the violet red block on the red block
+put the violet red block on the saddle brown block
+put the violet red block on the spring green block
+put the violet red block on the thistle block
+put the violet red block on the turquoise block
+put the violet red block on the yellow block
+put the yellow block on the blue block
+put the yellow block on the dark green block
+put the yellow block on the dark khaki block
+put the yellow block on the dark slate gray block
+put the yellow block on the dodger blue block
+put the yellow block on the green block
+put the yellow block on the magenta block
+put the yellow block on the midnight blue block
+put the yellow block on the orange block
+put the yellow block on the red block
+put the yellow block on the saddle brown block
+put the yellow block on the spring green block
+put the yellow block on the thistle block
+put the yellow block on the turquoise block
+put the yellow block on the violet red block
+reach the green sphere
+reach the green cube
+reach the dark slate gray sphere
+reach the dark slate gray cube
+reach the saddle brown sphere
+reach the saddle brown cube
+reach the midnight blue sphere
+reach the midnight blue cube
+reach the dark green sphere
+reach the dark green cube
+reach the dark khaki sphere
+reach the dark khaki cube
+reach the turquoise sphere
+reach the turquoise cube
+reach the red sphere
+reach the red cube
+reach the orange sphere
+reach the orange cube
+reach the yellow sphere
+reach the yellow cube
+reach the violet red sphere
+reach the violet red cube
+reach the blue sphere
+reach the blue cube
+reach the spring green sphere
+reach the spring green cube
+reach the thistle sphere
+reach the thistle cube
+reach the magenta sphere
+reach the magenta cube
+reach the dodger blue sphere
+reach the dodger blue cube
+reach the green moon
+reach the green star
+reach the green pentagon
+reach the dark slate gray moon
+reach the dark slate gray star
+reach the dark slate gray pentagon
+reach the saddle brown moon
+reach the saddle brown star
+reach the saddle brown pentagon
+reach the midnight blue moon
+reach the midnight blue star
+reach the midnight blue pentagon
+reach the dark green moon
+reach the dark green star
+reach the dark green pentagon
+reach the dark khaki moon
+reach the dark khaki star
+reach the dark khaki pentagon
+reach the turquoise moon
+reach the turquoise star
+reach the turquoise pentagon
+reach the red moon
+reach the red star
+reach the red pentagon
+reach the orange moon
+reach the orange star
+reach the orange pentagon
+reach the yellow moon
+reach the yellow star
+reach the yellow pentagon
+reach the violet red moon
+reach the violet red star
+reach the violet red pentagon
+reach the blue moon
+reach the blue star
+reach the blue pentagon
+reach the spring green moon
+reach the spring green star
+reach the spring green pentagon
+reach the thistle moon
+reach the thistle star
+reach the thistle pentagon
+reach the magenta moon
+reach the magenta star
+reach the magenta pentagon
+reach the dodger blue moon
+reach the dodger blue star
+reach the dodger blue pentagon
