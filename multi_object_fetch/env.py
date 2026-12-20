@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+import copy
 import random
 import os
 import gym
@@ -293,28 +294,31 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         obs = super().reset()
         # Move the target0 site to the new goal; otherwise only render() does it, and success() reads the site.
         self._render_callback()
-        return obs
+        return self._keep_last_good(obs)
 
     def step(self, action):
         try:
             obs, reward, done, info = super().step(action)
         except MujocoException:
-            # Random / large actions can blow up contacts; end the episode cleanly.
-            # Per-step quantities are omitted: after the reset they no longer describe the episode.
-            self.sim.set_state(self.initial_state)
+            # Random / large actions can blow up contacts; end the episode cleanly where it was: back to the
+            # state and observation of the last good step (or of the reset).
+            # Per-step quantities are omitted: the step did not happen.
+            self.sim.set_state(self._last_good_state)
             self.sim.forward()
-            self._stop_objects()
-            obs = self._get_obs()
             info = {"success": False, "unstable": True, **self.episode_info()}
-            return obs, 0.0, True, info
+            return copy.deepcopy(self._last_good_obs), 0.0, True, info
+        self._keep_last_good(obs)
         info["success"] = self.success()
         info["unstable"] = False
         info.update(self.episode_info())
         info.update(self.step_info())
         return obs, reward, done, info
 
-    def _stop_objects(self):
-        """Stop the blocks of the restored initial state (ManipulateEnv, with zero_object_velocities)."""
+    def _keep_last_good(self, obs):
+        """Keep the state and a copy of the observation, for a step that blows up to return to."""
+        self._last_good_state = self.sim.get_state()
+        self._last_good_obs = copy.deepcopy(obs)
+        return obs
 
     def _reset_sim(self):
         self.sim.set_state(self.initial_state)
@@ -587,8 +591,7 @@ class ReachEnv(MultiObjectFetchEnv):
             did_reset_sim = self._reset_sim()
         # Move the target0 site to the new goal; otherwise only render() does it, and success() reads the site.
         self._render_callback()
-        obs = self._get_obs()
-        return obs
+        return self._keep_last_good(self._get_obs())
 
     def compute_reward(self, achieved_goal, goal, info):
         if self.reward_type == 'Sparse':

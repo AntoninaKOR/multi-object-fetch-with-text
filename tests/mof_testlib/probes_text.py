@@ -346,8 +346,8 @@ def text_errors():
 
 
 def unstable_step():
-    """A step that raises MujocoException ends the episode: reward 0, the env back in its
-    initial state, info without the per-step quantities."""
+    """A step that raises MujocoException ends the episode: reward 0, info without the per-step
+    quantities, the env back in its initial state (2.1; the port goes back to the last good step)."""
     out = {}
 
     def explode(self, action):

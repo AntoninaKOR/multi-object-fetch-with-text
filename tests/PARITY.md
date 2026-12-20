@@ -29,6 +29,11 @@ Run `python tests/parity_report.py --keys` under either interpreter for the live
   overlapping blocks pushed apart for 10 steps: up to 1.4 m/s with four distractors, a
   jump of up to 7.5 mm in the first step on 2.1). The suite builds every Push and Pick env
   with it off (`scenarios.PARITY_KWARGS`), as 2.1 behaved; `test_port.py` covers the default.
+- A step that raises `MujocoException` ends the episode at the last good step: the env goes back
+  to that step's simulation state (or the reset's) and returns a copy of its observation. `dev`
+  went back to the state stored at construction, so the last observation, and a frame rendered
+  after it (as `datasets/generate.py` saves), showed the blocks and arm where the env was
+  built. `api_unstable_step` therefore differs from 2.1 in every mode.
 - The asset cache is keyed by a fingerprint of fbc's assets
   (`~/.cache/multi_object_fetch/<fingerprint>/`), so the 2.1 and 4.1 assets, which
   differ, no longer overwrite each other, and an updated fbc gets a
@@ -56,7 +61,7 @@ Measured in `exact` physics (`FBC_PHYSICS=exact`), the closest the port gets to 
 | rollout_contact | open-loop Push and Pick with contacts | 1e-3 | qpos 4.0e-5, observation 4.9e-7 | met |
 | task | scripted Reach, Push, Pick, 18 cases (Multicolor and MulticolorShape among them) | same outcome | 16 of 18 the same (success at the same step, final positions within 2.2e-5 m); `push_red_n1_s5` and `push_multicolor_n2_s1` differ, see below | met but two |
 | render | RGB, segmentation, frames after reset, alternating envs, table colour, skybox noise, dataset episode, shapes, Stack, instruction overlay | mean ≤ 3/255; labels only at edges | RGB 0.26/255; labels differ only along label edges (at most 3.1% of a 64x64 image) | met |
-| api | pickling, time limit, error paths, asset cache, RNG use, dataset CLI, text episodes and errors, a step that raises | exact | exact; physics values 3.9e-7 | met |
+| api | pickling, time limit, error paths, asset cache, RNG use, dataset CLI, text episodes and errors, a step that raises | exact | exact; physics values 3.9e-7; a step that raises returns another state on purpose, see above | met |
 | info | per-step `info` of scripted Reach, Push, Pick and Stack episodes and of the dev tests' grasp and Stack situations | 2e-3; flags on 95% of steps | rewards 3.7e-3, distances 7.4e-4, finger gap 8.3e-4, speeds 1.0e-2; flags agree on 99% of steps; `push_multicolor_n1_s1` differs, see below | met but one (with overrides: 5e-3, speeds 0.03) |
 
 ## Residual differences
@@ -103,7 +108,7 @@ steps, so this matters most at construction: with several blocks the stack is pu
 apart much harder than in 2.1 (with 5 blocks the top one is still in the air, 25 cm
 above 2.1's, when the initial state is stored). Reach has no boxes and is unaffected.
 
-51 probes then differ beyond their tolerances. They are expected failures in that mode
+50 probes then differ beyond their tolerances. They are expected failures in that mode
 (`MODE_DIFFERENCES["standard"]` in `mof_testlib/tolerances.py`, one measured explanation
 each):
 
@@ -122,7 +127,6 @@ each):
 | `rollout_multicolor_push_random`, `rollout_stack_random`, `rollout_stack_fixed_random` | final `qpos` 1.0e-2 to 0.71 (a block tipped over) [1e-3] |
 | `task_push_multicolor_n2_s1` | succeeds 93 steps from 2.1's; the block ends 0.32 m from 2.1's |
 | `render_multicolor_pick`, `render_stack_frontview`, `render_stack_fixed_topview` | images match; state after the rendered step `qpos` 2.8e-4 to 2.5e-3 [1e-4] |
-| `api_unstable_step` | the stored states differ as the constructions do (`qpos` up to 0.25 [5e-4]) |
 | `info_push_red_n0_s2`, `info_push_multicolor_n1_s1`, `info_grasp_events` | the scripted pushes leave 2.1's trajectory: success differs on up to 25% of the steps [5%] |
 | `info_pick_*` (3) | reward 5.7e-3 to 7.2e-3 [5e-3]; in `pick_odd_n2_s3` success comes a step apart |
 | `info_stack_*` (8) | `object0` is held, lifted and touched on 12-13% of the steps differently [5%]; rewards up to 0.23 [5e-3]; the free Onto2 tower shifts 1.7 cm; a block dropped at the corner of the xy tolerance is placed a step apart |
@@ -134,7 +138,7 @@ All Pick tasks still end as in 2.1, as do the Reach probes and Multicolor's scri
 Plain MuJoCo 4.1: the weld that holds the gripper to its mocap target pulls differently,
 contact margins add up instead of taking the larger one, convex pairs get several
 contacts, box-box contacts have their full depth, and `ctrl`, `mocap_quat` and
-`qacc_warmstart` keep what the program wrote. 76 probes differ beyond their tolerances
+`qacc_warmstart` keep what the program wrote. 75 probes differ beyond their tolerances
 (`MODE_DIFFERENCES["native"]`):
 
 | Probes | Differs from 2.1 by [tolerance] |
@@ -157,7 +161,6 @@ contacts, box-box contacts have their full depth, and `ctrl`, `mocap_quat` and
 | `rollout_shape_reach_axes`, `rollout_multicolor_push_random`, `rollout_stack_random`, `rollout_stack_fixed_random` | the gripper ends 1.5e-2 m from 2.1's; final `qpos` 4.8e-2 to 0.18 [1e-3] |
 | `task_push_multicolor_n2_s1` | succeeds 84 steps from 2.1's; the block is pushed off the table |
 | `render_shape_*` (2), `render_multicolor_pick`, `render_stack_frontview`, `render_stack_fixed_topview` | images match; the state after rendering differs as above |
-| `api_unstable_step` | the stored states differ as the arm and the constructions do (`qpos` up to 0.25 [5e-4]) |
 | `info_*` (13) | as in `standard`; also `info_pick_red_n1_s1`: the pick lifts the block at other steps (reward 0.76 [5e-3]) |
 
 The other 12 scripted tasks (3 Reach, 5 Pick, Multicolor Reach and Pick, 2 MulticolorShape Reach) end as in 2.1,

@@ -73,6 +73,9 @@ KNOWN_PORT_DIFFERENCES = {
     "info_push_multicolor_n1_s1": "from step 31, when a fingertip grazes the block, the push leaves 2.1's "
                                   "trajectory; it ends pushing the block off the table (88 m below, there "
                                   "is no floor)",
+    # Changed on purpose.
+    "api_unstable_step": "a step that blows up returns the observation and the state of the last good "
+                         "step; 2.1 returned the state stored at construction",
 }
 
 # Further differences per physics mode (FBC_PHYSICS); "exact" has none.
@@ -179,9 +182,6 @@ _STANDARD = {
                               "state differs by 2.5e-3 in qpos [1e-4], 3.2e-2 in qvel [5e-5]",
     "render_stack_fixed_topview": "the images match; the free blocks rest higher: the state "
                                   "differs by 3.2e-4 in qpos [1e-4], 2.2e-3 in qvel [5e-5]",
-    "api_unstable_step": "the state the probe stores after each step differs as the "
-                         "constructions do: qpos by 0.25 (Stack Onto2), 7.6e-3 (Pick and Push) "
-                         "[5e-4]",
     "info_push_red_n0_s2": "the scripted push leaves 2.1's trajectory: success differs on 25% of "
                            "the steps [5%], the block-goal distance by 0.17 m [5e-3]",
     "info_push_multicolor_n1_s1": "the scripted push leaves 2.1's trajectory and pushes the block "
@@ -353,9 +353,6 @@ _NATIVE = {
     "render_stack_fixed_topview": "the images match; the arm settles differently and the free "
                                   "blocks rest higher: the state differs by 1.3e-3 in qpos "
                                   "[1e-4], 2.2e-3 in qvel [5e-5]",
-    "api_unstable_step": "the state the probe stores after each step differs as the arm and the "
-                         "constructions settle differently: qpos by 0.25 (Stack Onto2), 7.6e-3 "
-                         "(Pick and Push), 1.3e-3 (Reach) [5e-4]",
     "info_push_red_n0_s2": "the scripted push leaves 2.1's trajectory: success differs on 22% of "
                            "the steps [5%], the block-goal distance by 0.11 m [5e-3]",
     "info_push_multicolor_n1_s1": "the scripted push leaves 2.1's trajectory: success differs on "
