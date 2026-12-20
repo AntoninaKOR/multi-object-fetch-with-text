@@ -157,20 +157,18 @@ def generate_step_states(source):
 
     if kind == "controller":
         scenarios.run_controller(env, obs, steps, record_states=capture, render_size=RENDER_SIZE)
-    elif kind == "stack_plan":   # the whole plan (steps = its length, 128)
-        t = 0
-        for pos, gripper, n in scenarios.stack_plan(env.sim.data.get_site_xpos("object0").copy(), env.goal.copy()):
-            for _ in range(n):
-                action = scenarios.move_towards(env, pos, gripper)
-                capture(t, obs, action, "plan")
-                env.step(action)
-                env.render(mode="rgb_array", size=RENDER_SIZE)
-                t += 1
+        return {"states": captured}
+    if kind == "stack_plan":   # the whole plan (steps = its length, 128)
+        phase = "plan"
+        actions = scenarios.plan_actions(env, scenarios.stack_plan(env.sim.data.get_site_xpos("object0").copy(),
+                                                                   env.goal.copy()))
     else:
-        for t, action in enumerate(scenarios.script_random(seed, steps)):
-            capture(t, obs, action, "random")
-            obs, _, _, _ = env.step(action)
-            env.render(mode="rgb_array", size=RENDER_SIZE)
+        phase = "random"
+        actions = scenarios.script_random(seed, steps)
+    for t, action in enumerate(actions):
+        capture(t, obs, action, phase)
+        obs, _, _, _ = env.step(action)
+        env.render(mode="rgb_array", size=RENDER_SIZE)
     return {"states": captured}
 
 

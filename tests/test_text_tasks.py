@@ -4,6 +4,7 @@ the instruction set and its embedding cache in step.
 
 The exact values are compared with mujoco-py 2.1 by the golden probes (probes_text)."""
 import pathlib
+import re
 
 import gym
 import numpy as np
@@ -28,10 +29,9 @@ def test_the_text_tasks_are_registered():
     assert len(shape) == 5 * 2 * 3                # Reach only x (all pairs, _Train, _Val)
     assert len(stack) == 4 * 5 * 4                # 4 tasks x 0-4 distractors x 4 reward types
     assert all(i.startswith("Reach") for i in shape)
+    steps = {"Reach": 100, "Push": 200, "Pick": 200, "Stack": 100}   # Multicolor(Shape): twice the usual
     for env_id in TEXT_IDS:
-        steps = gym.spec(env_id).max_episode_steps
-        base = 50 if env_id.startswith("Reach") else 100
-        assert steps == (base if env_id.startswith("Stack") else 2 * base), env_id
+        assert gym.spec(env_id).max_episode_steps == steps[re.match("[A-Z][a-z]+", env_id)[0]], env_id
 
 
 @pytest.mark.parametrize("env_id", TEXT_IDS)
@@ -71,10 +71,7 @@ def test_episodes_are_reproducible_from_the_seed(environment, task, n):
         return out
 
     first, again, other = episodes(7), episodes(7), episodes(8)
-    for a, b in zip(first, again):
-        assert a[:3] == b[:3]
-        np.testing.assert_array_equal(a[3], b[3])
-        assert a[4] == b[4]
+    np.testing.assert_equal(first, again)
     assert [e[:3] for e in first] != [e[:3] for e in other]
 
 

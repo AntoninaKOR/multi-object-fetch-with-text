@@ -37,7 +37,11 @@ PORT_POLICIES = {
         ("num_frames", EXACT), ("*_equal", EXACT), ("*_differs_from_*", EXACT),
         ("phys/*", Tol(atol=1e-3))) + _SOLVER),
     "api": Policy(EXACT, overrides=(("*phys/*", Tol(atol=5e-4)),)),
-    "info": Policy(Tol(atol=2e-3)),  # compare_info applies its own per-step tolerances
+    # Positions, distances and rewards over episodes of 50 to 200 steps with contacts; speeds
+    # (and the ManiSkill reward, which has 1 - tanh(10 * speed) in it) vary more. Flags are
+    # compared on the fraction of steps they agree on (probes_text.compare_info).
+    "info": Policy(Tol(atol=5e-3), overrides=(("*object_speed", Tol(atol=0.03)),
+                                              ("*maniskill_reward", Tol(atol=0.03)))),  # compare_info applies its own per-step tolerances
 }
 
 # Text substitutions the port makes in the generated MJCF, applied to the 2.1 golden

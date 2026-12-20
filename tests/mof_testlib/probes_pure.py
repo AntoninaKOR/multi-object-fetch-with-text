@@ -49,12 +49,17 @@ XML_CASES += [
 ]
 
 
-def xml_generation():
+def xml_outputs(cases):
+    """{name: {status, xml}} for (name, generate_multi_camera_xml kwargs) pairs."""
     out = {}
-    for name, kwargs in XML_CASES:
+    for name, kwargs in cases:
         status, text = _outcome(lambda kw=kwargs: generate_multi_camera_xml(**kw))
         out[name] = {"status": np.array(status), "xml": np.array(text if text is not None else "")}
     return out
+
+
+def xml_generation():
+    return xml_outputs(XML_CASES)
 
 
 def compare_xml(actual, golden, policy):

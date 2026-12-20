@@ -6,6 +6,7 @@ import json
 import pickle
 import tempfile
 from pathlib import Path
+from unittest import mock
 
 import gym
 import numpy as np
@@ -13,26 +14,15 @@ from gym import spaces
 
 from mof_testlib import backend, goldens, probes_pure, probes_render, scenarios
 from mof_testlib.goldens import KeyResult, Tol
+from mof_testlib.probes_api import _outcome as _status      # exception type name or "ok", as an array
+from mof_testlib.probes_pure import _outcome                # ("ok", value) or (exception type name, None)
 from mof_testlib.registry import register
 from fbc.envs.robotics import fetch_env
 import multi_object_fetch.language
 from multi_object_fetch import env as mof_env
-from multi_object_fetch.assets.generate_multi_camera_xml import generate_multi_camera_xml
 from multi_object_fetch.language import LanguageWrapper
 from multi_object_fetch.language import instructions as ins
 from multi_object_fetch.utils.viz import overlay_language
-
-
-def _outcome(fn):
-    """("ok", value) or (exception type name, None)."""
-    try:
-        return "ok", fn()
-    except Exception as exc:  # noqa: BLE001
-        return type(exc).__name__, None
-
-
-def _status(fn):
-    return np.array(_outcome(fn)[0])
 
 
 def _json(obj):
@@ -190,13 +180,13 @@ def language_wrapper():
             del self.instruction
             return {"observation": np.zeros(3, np.float32)}
 
-    cache = LanguageWrapper(FakeEnv())
-    full = (cache.token_cache, cache.embed_cache, cache.token_str_cache)
+    full = (probe.token_cache, probe.embed_cache, probe.token_str_cache)
     with tempfile.TemporaryDirectory() as tmp:
         def bad_cache(name, payload):
             return _status(lambda: LanguageWrapper(FakeEnv(), embeds_path=_write_cache(Path(tmp) / name, payload)))
         no_pad = tuple({k: v for k, v in d.items() if k != "<pad>"} for d in full)
         two_d_pad = (full[0], {**full[1], "<pad>": np.zeros((2, 512), np.float32)}, full[2])
+        pad_strings_only = (full[0], full[1], {"<pad>": full[2]["<pad>"]})
         out["errors"] = {
             "unknown_sentence": _status(lambda: stepped("fly to the moon")),
             "empty_instruction": _status(lambda: stepped("")),
@@ -206,11 +196,10 @@ def language_wrapper():
             "cache_without_pad": bad_cache("nopad.pkl", no_pad),
             "cache_with_2d_pad": bad_cache("pad2d.pkl", two_d_pad),
             "cache_as_given": bad_cache("same.pkl", full),
-            "missing_token_strings_for_sentence": bad_cache(
-                "nostr.pkl", (full[0], full[1], {"<pad>": full[2]["<pad>"]})),
+            "missing_token_strings_for_sentence": bad_cache("nostr.pkl", pad_strings_only),
         }
-        partial = LanguageWrapper(FakeEnv(["reach the red object"]), embeds_path=_write_cache(
-            Path(tmp) / "nostr2.pkl", (full[0], full[1], {"<pad>": full[2]["<pad>"]})))
+        partial = LanguageWrapper(FakeEnv(["reach the red object"]),
+                                  embeds_path=_write_cache(Path(tmp) / "nostr2.pkl", pad_strings_only))
         out["errors"]["missing_token_strings_on_reset"] = _status(partial.reset)
     return out
 
@@ -268,11 +257,7 @@ XML_TEXT_CASES = {
 
 
 def xml_text():
-    out = {}
-    for name, kwargs in XML_TEXT_CASES.items():
-        status, text = _outcome(lambda kw=kwargs: generate_multi_camera_xml(**kw))
-        out[name] = {"status": np.array(status), "xml": np.array(text if text is not None else "")}
-    return out
+    return probes_pure.xml_outputs(XML_TEXT_CASES.items())
 
 
 # --------------------------------------------------------------------------------------
@@ -303,6 +288,7 @@ def text_episodes():
     out = {}
     for name, (environment, task, n, kwargs) in EPISODE_ENVS.items():
         env = scenarios.make_unwrapped(environment, task, n, **kwargs)
+        constructed_instruction = env.instruction
         env.seed(21)
         rows = []
         for _ in range(15):
@@ -319,8 +305,7 @@ def text_episodes():
             "target_shape": np.array([r[3] for r in rows]),
             "base_color": np.array([r[4] for r in rows]),
             "rng_next": np.array(env.np_random.randint(2 ** 31, size=3)),
-            "constructed_instruction": np.array(
-                scenarios.make_unwrapped(environment, task, n, **kwargs).instruction),
+            "constructed_instruction": np.array(constructed_instruction),
         }
     return out
 
@@ -364,7 +349,6 @@ def unstable_step():
     """A step that raises MujocoException ends the episode: reward 0, the env back in its
     initial state, info without the per-step quantities."""
     out = {}
-    own_step = fetch_env.FetchEnv.__dict__.get("step")  # else inherited from RobotEnv
 
     def explode(self, action):
         raise backend.MujocoException("forced instability")
@@ -374,14 +358,8 @@ def unstable_step():
         env = scenarios.make_unwrapped(environment, task, 2)
         scenarios.reset(env, 3)
         env.step(np.array([0.5, -0.5, 0.2, 1.0]))
-        fetch_env.FetchEnv.step = explode
-        try:
+        with mock.patch.object(fetch_env.FetchEnv, "step", explode):
             obs, reward, done, info = env.step(np.zeros(4))
-        finally:
-            if own_step is None:
-                del fetch_env.FetchEnv.step
-            else:
-                fetch_env.FetchEnv.step = own_step
         out[f"{environment}_{task}"] = {
             "reward": np.array(reward), "done": np.array(done),
             "info": np.array(_json(info)),
@@ -391,9 +369,6 @@ def unstable_step():
                                                           np.asarray(env.initial_state.qpos))),
         }
     return out
-
-
-PORT_ONLY_KWARGS = ("zero_object_velocities",)  # an option the port adds (see test_port.py)
 
 
 def text_pickling():
@@ -408,7 +383,7 @@ def text_pickling():
         clone = pickle.loads(pickle.dumps(env))
         scenarios.reset(env, 5)
         scenarios.reset(clone, 5)
-        kwargs = {k: v for k, v in clone._ezpickle_kwargs.items() if k not in PORT_ONLY_KWARGS}
+        kwargs = {k: v for k, v in clone._ezpickle_kwargs.items() if k not in scenarios.PARITY_KWARGS}
         out[name] = {"args": np.array(repr(clone._ezpickle_args[1:])),
                      "kwargs": np.array(repr(sorted(kwargs.items()))),
                      "same_instruction": np.array(env.instruction == clone.instruction),
@@ -463,12 +438,9 @@ def info_controller(environment, task, n, reward_type, seed):
     """The scripted Reach / Push / Pick controller; the info of every step."""
     env = scenarios.make_unwrapped(environment, task, n, reward_type)
     obs = scenarios.reset(env, seed)
-    controller = scenarios.CONTROLLERS[scenarios.kind_of(env)]()
     steps = gym.spec(scenarios.env_id(environment, task, n, reward_type)).max_episode_steps
     rows = []
-    for _ in range(steps):
-        obs, reward, done, info = env.step(controller(obs))
-        rows.append({**info, "reward": float(reward)})
+    scenarios.run_controller(env, obs, steps, on_step=lambda reward, info: rows.append({**info, "reward": float(reward)}))
     return {"info": _trace(rows), "goal": np.array(env.goal)}
 
 
@@ -477,15 +449,22 @@ def info_stack(task, n, reward_type, seed):
     env = scenarios.make_unwrapped("Stack", task, n, reward_type)
     scenarios.reset(env, seed)
     rows = []
-
-    def on_step(action, obs, reward, done, info):
+    for action in scenarios.plan_actions(env, scenarios.stack_plan(env.sim.data.get_site_xpos("object0").copy(),
+                                                                    env.goal.copy())):
+        _, reward, done, info = env.step(action)
         rows.append({**info, "reward": float(reward), "done": bool(done),
                      "staged_reward": float(env.staged_reward()), "maniskill_reward": float(env.maniskill_reward()),
                      "goal_x": float(env.goal[0]), "goal_y": float(env.goal[1]), "goal_z": float(env.goal[2])})
-
-    scenarios.follow_plan(env, scenarios.stack_plan(env.sim.data.get_site_xpos("object0").copy(), env.goal.copy()),
-                          on_step)
     return {"info": _trace(rows)}
+
+
+def _plan_trace(env, plan, with_done=True):
+    """The info and reward (and done) of every step through ``plan``."""
+    rows = []
+    for action in scenarios.plan_actions(env, plan):
+        _, reward, done, info = env.step(action)
+        rows.append({**info, "reward": float(reward), **({"done": bool(done)} if with_done else {})})
+    return _trace(rows)
 
 
 def _move_block(env, name, pos=None, yaw=None):
@@ -525,10 +504,8 @@ def info_stack_events():
         env._set_object_xy("object0", [1.3, 0.95])
         env.base_start_xy = np.array([1.3, 0.65])
         side = env.sim.data.get_site_xpos(env.base_name).copy() + [0, -0.12, 0]
-        rows = []
-        scenarios.follow_plan(env, [(side + [0, 0, 0.1], -1.0, 15), (side, -1.0, 15), (side + [0, 0.17, 0], -1.0, 20)],
-                              lambda a, o, r, d, i: rows.append({**i, "reward": float(r), "done": bool(d)}))
-        out[f"push_base_{task}"] = _trace(rows)
+        out[f"push_base_{task}"] = _plan_trace(
+            env, [(side + [0, 0, 0.1], -1.0, 15), (side, -1.0, 15), (side + [0, 0.17, 0], -1.0, 20)])
 
     env = scenarios.make_unwrapped("Stack", "Onto1", 0)
     scenarios.reset(env, 0)
@@ -566,13 +543,11 @@ def info_grasp_events():
     out = {}
 
     def run(env, plan):
-        rows = []
-        scenarios.follow_plan(env, plan, lambda a, o, r, d, i: rows.append({**i, "reward": float(r)}))
-        return _trace(rows)
+        return _plan_trace(env, plan, with_done=False)
 
     env = scenarios.make_unwrapped("Pick", "Red", 0)
     scenarios.reset(env, 4)
-    edge = env.sim.data.get_site_xpos("object0").copy() + [0.045 + 0.02 - 0.005, 0, 0]
+    edge = env.sim.data.get_site_xpos("object0").copy() + [scenarios.OBJECT_HALF_SIZE + 0.02 - 0.005, 0, 0]
     out["edge_pinch"] = run(env, [(edge + [0, 0, 0.1], 1.0, 15), (edge, 1.0, 15), (edge, -1.0, 10),
                                   (edge + [0, 0, 0.15], -1.0, 15)])
     env = scenarios.make_unwrapped("Pick", "Red", 0)
@@ -581,7 +556,7 @@ def info_grasp_events():
     out["beside"] = run(env, [(beside + [0, 0, 0.1], 1.0, 15), (beside, 1.0, 15), (beside, -1.0, 10)])
     env = scenarios.make_unwrapped("Pick", "Red", 1)
     scenarios.reset(env, 0)
-    _move_block(env, "object0", env.sim.data.get_site_xpos("object1").copy() + [0, 0, 2 * 0.045 + 0.001])
+    _move_block(env, "object0", env.sim.data.get_site_xpos("object1").copy() + [0, 0, 2 * scenarios.OBJECT_HALF_SIZE + 0.001])
     out["on_distractor"] = run(env, [(env.sim.data.get_site_xpos("robot0:grip").copy(), 1.0, 10)])
     env = scenarios.make_unwrapped("Pick", "Red", 0)
     scenarios.reset(env, 3)
@@ -600,37 +575,28 @@ def info_grasp_events():
     return out
 
 
-# Positions, distances and rewards over episodes of 50 to 200 steps with contacts; speeds
-# (and the ManiSkill reward, which has 1 - tanh(10 * speed) in it) vary more.
-INFO_ATOL = 5e-3
-INFO_SPEED_ATOL = 0.03          # m/s
-INFO_SPEED_KEYS = ("object_speed", "maniskill_reward")
 # The flags are thresholds on contacts and distances: near a threshold a tiny physics
 # difference flips one step. On the port they must agree on this fraction of the steps.
 INFO_AGREEMENT = 0.95
 
 
 def compare_info(actual, golden, policy):
-    """Numbers within INFO_ATOL; flags, counts and names on INFO_AGREEMENT of the steps."""
+    """Numbers within the policy's tolerances; flags, counts and names on INFO_AGREEMENT of
+    the steps."""
     if policy.default.exact:
         return goldens.compare(actual, golden, policy)
-    results = []
-    for key in sorted(set(actual) | set(golden)):
-        if key not in actual or key not in golden:
-            results.append(KeyResult(key, Tol(), False, np.inf, np.inf,
-                                     "missing in actual" if key not in actual else "not in golden"))
-            continue
+    flags = {k for k in set(actual) & set(golden) if golden[k].dtype.kind != "f"}
+    results = goldens.compare({k: v for k, v in actual.items() if k not in flags},
+                              {k: v for k, v in golden.items() if k not in flags}, policy)
+    tol = Tol(atol=1 - INFO_AGREEMENT)
+    for key in sorted(flags):
         a, g = np.asarray(actual[key]), golden[key]
         if a.shape != g.shape:
-            results.append(KeyResult(key, Tol(), False, np.inf, np.inf, f"shape {a.shape} != {g.shape}"))
-        elif g.dtype.kind == "f":
-            speed = key.rsplit(goldens.SEP, 1)[-1] in INFO_SPEED_KEYS
-            results.append(goldens.compare_key(key, a, g, Tol(atol=INFO_SPEED_ATOL if speed else INFO_ATOL)))
-        else:
-            agree = float(np.mean(a == g)) if g.size else 1.0
-            ok = agree >= INFO_AGREEMENT
-            results.append(KeyResult(key, Tol(atol=1 - INFO_AGREEMENT), ok, 1.0 - agree, 0.0,
-                                     "" if ok else f"agree on {agree:.1%} of steps"))
+            results.append(KeyResult(key, tol, False, np.inf, np.inf, f"shape {a.shape} != golden {g.shape}"))
+            continue
+        agree = float(np.mean(a == g)) if g.size else 1.0
+        ok = agree >= INFO_AGREEMENT
+        results.append(KeyResult(key, tol, ok, 1.0 - agree, 0.0, "" if ok else f"agree on {agree:.1%} of steps"))
     return results
 
 

@@ -33,8 +33,7 @@ if IS_REFERENCE:
         "texture": mujoco_py.const.OBJ_TEXTURE,
     }
     from mujoco_py.builder import MujocoException
-    GEOM_MESH, GEOM_SPHERE, GEOM_BOX = (mujoco_py.const.GEOM_MESH, mujoco_py.const.GEOM_SPHERE,
-                                        mujoco_py.const.GEOM_BOX)
+    GEOM_MESH, GEOM_BOX = mujoco_py.const.GEOM_MESH, mujoco_py.const.GEOM_BOX
     JNT_FREE, JNT_SLIDE, JNT_HINGE = (mujoco_py.const.JNT_FREE, mujoco_py.const.JNT_SLIDE,
                                       mujoco_py.const.JNT_HINGE)
     _engine = _fn
@@ -55,8 +54,7 @@ else:
         "texture": mujoco.mjtObj.mjOBJ_TEXTURE,
     }
     from fbc.envs.robotics.mujoco_compat import MujocoException
-    GEOM_MESH, GEOM_SPHERE, GEOM_BOX = (int(mujoco.mjtGeom.mjGEOM_MESH), int(mujoco.mjtGeom.mjGEOM_SPHERE),
-                                        int(mujoco.mjtGeom.mjGEOM_BOX))
+    GEOM_MESH, GEOM_BOX = int(mujoco.mjtGeom.mjGEOM_MESH), int(mujoco.mjtGeom.mjGEOM_BOX)
     JNT_FREE, JNT_SLIDE, JNT_HINGE = (int(mujoco.mjtJoint.mjJNT_FREE), int(mujoco.mjtJoint.mjJNT_SLIDE),
                                       int(mujoco.mjtJoint.mjJNT_HINGE))
     _engine = mujoco

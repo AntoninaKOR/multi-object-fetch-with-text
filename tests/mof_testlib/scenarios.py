@@ -7,7 +7,6 @@ import gym
 ENVIRONMENTS = ("Reach", "Push", "Pick")
 TASKS = ("Red", "Reddest", "Odd", "OddGroups")
 STACK_TASKS = ("Onto1", "Onto1Fixed", "Onto2", "Onto2Fixed")
-STACK_REWARDS = ("Sparse", "Dense", "Staged", "ManiSkill")
 
 # Layout of the "observation" vector (fetch_env.FetchEnv._get_obs): the robot, then
 # object0 only (Push and Pick).
@@ -235,12 +234,13 @@ class PickController(Controller):
 CONTROLLERS = {"Reach": ReachController, "Push": PushController, "Pick": PickController}
 
 
-def run_controller(env, obs, max_steps, record_states=None, render_size=None):
+def run_controller(env, obs, max_steps, record_states=None, render_size=None, on_step=None):
     """Run the scripted controller for the env's kind on an unwrapped env.
 
     ``record_states`` is an optional callback ``(step_index, obs, action, phase)`` called
-    before each env.step. With ``render_size`` the env renders after every step, as
-    datasets/generate.py does (rendering moves the Reach target site, see probes).
+    before each env.step, ``on_step`` one ``(reward, info)`` after it. With ``render_size``
+    the env renders after every step, as datasets/generate.py does (rendering moves the
+    Reach target site, see probes).
     """
     controller = CONTROLLERS[kind_of(env)]()
     trace = {"reward": [], "is_success": [], "success": [], "achieved_goal": [], "grip": [], "action": []}
@@ -249,6 +249,8 @@ def run_controller(env, obs, max_steps, record_states=None, render_size=None):
         if record_states is not None:
             record_states(t, obs, action, controller.phase)
         obs, reward, done, info = env.step(action)
+        if on_step is not None:
+            on_step(reward, info)
         if render_size is not None:
             env.render(mode="rgb_array", size=render_size)
         trace["reward"].append(float(reward))
@@ -279,13 +281,12 @@ def stack_plan(obj, goal):
             (above, -1.0, 30), (goal, -1.0, 20), (goal, 1.0, 10), (above, 1.0, 15)]
 
 
-def follow_plan(env, plan, on_step):
-    """Step an unwrapped env through ``plan``; ``on_step(action, obs, reward, done, info)``
-    after every step."""
+def plan_actions(env, plan):
+    """The actions that take an unwrapped env through ``plan``, each computed when it is
+    due (after the previous step)."""
     for pos, gripper, steps in plan:
         for _ in range(steps):
-            action = move_towards(env, pos, gripper)
-            on_step(action, *env.step(action))
+            yield move_towards(env, pos, gripper)
 
 
 def kind_of(env):
