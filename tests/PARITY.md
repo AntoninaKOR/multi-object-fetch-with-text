@@ -30,7 +30,8 @@ Run `python tests/parity_report.py --keys` under either interpreter for the live
   jump of up to 7.5 mm in the first step on 2.1). The suite builds every Push and Pick env
   with it off (`scenarios.PARITY_KWARGS`), as 2.1 behaved; `test_port.py` covers the default.
 - A step that raises `MujocoException` ends the episode at the last good step: the env goes back
-  to that step's simulation state (or the reset's) and returns a copy of its observation. `dev`
+  to that step's simulation state (or the reset's), with the controls and mocap target from
+  before the failed action and MuJoCo's reset, and returns a copy of its observation. `dev`
   went back to the state stored at construction, so the last observation, and a frame rendered
   after it (as `datasets/generate.py` saves), showed the blocks and arm where the env was
   built. On the port, `api_unstable_step` leaves the observation and state it records out of

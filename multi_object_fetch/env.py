@@ -201,6 +201,11 @@ def _copy_obs(obs):
     return {key: value.copy() for key, value in obs.items()}
 
 
+# What sim.get_state() leaves out but a step that blows up changes: the step's action is applied (ctrl, mocap)
+# before the physics runs, and MuJoCo resets all of these when it detects a bad state.
+_RESTORED_DATA = ("ctrl", "mocap_pos", "mocap_quat", "qacc_warmstart", "qfrc_applied", "xfrc_applied")
+
+
 class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, ABC):
     def __init__(self, initial_qpos: Dict[str, Any], obs_type: str = "dictstate", object_size: float = 0.045,
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
@@ -301,6 +306,7 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
 
     def step(self, action):
         last_good_state = self.sim.get_state()
+        last_good_data = {name: getattr(self.sim.data, name).copy() for name in _RESTORED_DATA}
         try:
             obs, reward, done, info = super().step(action)
         except MujocoException:
@@ -308,6 +314,8 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
             # state and the observation before this step.
             # Per-step quantities are omitted: the step did not happen.
             self.sim.set_state(last_good_state)
+            for name, value in last_good_data.items():
+                getattr(self.sim.data, name)[...] = value
             self.sim.forward()
             info = {"success": False, "unstable": True, **self.episode_info()}
             return _copy_obs(self._last_obs), 0.0, True, info

@@ -52,9 +52,13 @@ SCRIPT = ([0.5, -0.5, 0.2, 1.0], [-0.3, 0.2, -0.4, -1.0])
 
 
 def _blow_up(self, action):
-    """The step diverges: the state is garbage when MuJoCo gives up."""
-    self.sim.data.qpos[:] = np.nan
-    self.sim.data.qvel[:] = 1e10
+    """The step diverges after its action is applied: the state is garbage when MuJoCo gives up."""
+    data = self.sim.data
+    data.ctrl[:] = 1.0
+    data.mocap_pos[:] += 0.05
+    data.xfrc_applied[:] = 7.0
+    data.qpos[:] = np.nan
+    data.qvel[:] = 1e10
     raise backend.MujocoException("forced instability")
 
 
@@ -97,6 +101,26 @@ def test_an_unstable_step_returns_the_last_good_observation(environment, task, s
     blow_up()
     obs, reward, done, info = env.step(np.zeros(4))
     assert (reward, done, info["unstable"], info["success"]) == (0.0, True, True, False)
+    _assert_same_obs(obs, kept)
+    _assert_same_obs(_full_state(env), state)
+    env.close()
+
+
+@pytest.mark.parametrize("environment, task", [("Push", "Red"), ("Reach", "Multicolor")])
+def test_a_real_blow_up_returns_to_the_last_good_state(environment, task, monkeypatch):
+    """MuJoCo itself detects a bad velocity during the step and resets its data (the mocap to the
+    model's pose, ctrl and the warm start to zero); the env still goes back to the last good step."""
+    env, kept = _unstable_env(environment, task)
+    kept, state = copy.deepcopy(kept), _full_state(env)
+    step = mujoco_compat.MjSim.step
+
+    def diverging_step(sim, *args, **kwargs):
+        sim.data.qvel[:] = 1e12
+        return step(sim, *args, **kwargs)
+
+    monkeypatch.setattr(mujoco_compat.MjSim, "step", diverging_step)
+    obs, reward, done, info = env.step(np.array([0.5, 0.5, 0.5, 1.0]))
+    assert (reward, done, info["unstable"]) == (0.0, True, True)
     _assert_same_obs(obs, kept)
     _assert_same_obs(_full_state(env), state)
     env.close()
