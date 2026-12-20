@@ -79,6 +79,8 @@ KNOWN_PORT_DIFFERENCES = {
 # contacts push back harder. This matters most at construction, where the env creates
 # its blocks 3 cm inside each other and 4.5 cm inside the table. The numbers are the
 # measured deviations (tolerances in brackets).
+_STACK_HELD = ("object0 is grasped differently: held, lifted and the contact set differ on {}% "
+               "of the steps [5%]")
 _STANDARD = {
     "init_push_red_n0": "the block rests 0.26 mm higher, so height_offset, the goals and the "
                         "reset observation differ by 2.6e-4 m [1e-6], qvel at reset by "
@@ -131,6 +133,78 @@ _STANDARD = {
     "render_pick_simplified": "the 3 blocks of the construction are pushed apart harder: "
                               "the state differs by 1.6e-4 in qpos and 0.13 in qvel "
                               "[1e-4, 5e-5]",
+    # The dev branch's tasks.
+    "init_push_multicolor_n3": "the 4 blocks, created inside each other, are pushed apart harder: "
+                               "the initial qpos and qvel differ by 0.15 and 1.1 [1e-6, 5e-5]",
+    "init_pick_multicolor_n4": "the 5 blocks, created inside each other, are pushed apart harder: "
+                               "the initial qpos and qvel differ by 0.25 and 1.3 [1e-6, 5e-5]",
+    "init_stack_onto1_n0": "the 2 blocks rest 0.32 mm higher: height_offset differs by 3.2e-4 m "
+                           "[1e-6], qpos by 5.1e-4 [1e-6], qvel by 1.7e-3 [5e-5]",
+    "init_stack_onto2_n1": "the 4 blocks, created inside each other, are pushed apart harder: "
+                           "the initial qpos and qvel differ by 0.15 and 1.1 [1e-6, 5e-5]",
+    "init_stack_onto1fixed_n2": "the free blocks, created as a stack, rest 0.37 mm higher: "
+                                "height_offset differs by 3.7e-4 m [1e-6], qpos by 9.2e-4 [1e-6], "
+                                "qvel by 1.5e-3 [5e-5]",
+    "init_stack_onto2fixed_n4": "the free blocks, created as a stack, rest 0.45 mm higher: "
+                                "height_offset differs by 4.5e-4 m [1e-6], qpos by 9.3e-4 [1e-6], "
+                                "qvel by 6.6e-3 [5e-5]",
+    "step_raw_stack": "in states from a scripted stack the contacts differ (one more or fewer, "
+                      "min_dist by 1.9e-3 [1e-6]), so one physics step changes qacc by 39 [1e-3], "
+                      "qvel by 7.8e-2 [2e-6] and qpos by 7.8e-5 [1e-6]",
+    "step_env_stack": "one env step from those states changes qpos by 3.8e-3 [1e-5], the "
+                      "observation by 6.4e-3 [1e-5] and the reward by 2.2e-3 [1e-5]",
+    "step_raw_stack_fixed": "with object0 above a welded tower the contacts differ (2 more or "
+                            "fewer, min_dist by 8.2e-4 [1e-6]): one physics step changes qacc by "
+                            "1.3e2 [1e-3], qvel by 0.26 [2e-6] and qpos by 2.6e-4 [1e-6]",
+    "step_env_stack_fixed": "one env step from those states changes qpos by 7.6e-3 [1e-5], the "
+                            "observation by 1.5e-2 [1e-5] and the reward by 1.6e-2 [1e-5]",
+    "rollout_multicolor_push_random": "random actions: final qpos differs by 1.0e-2, qvel by "
+                                      "9.9e-3, the observation by 3.8e-3 [1e-3]",
+    "rollout_stack_random": "random actions: the observation ends 2.3e-2 apart, qvel 8.4e-3, the "
+                            "reward 6.8e-3 [1e-3]",
+    "rollout_stack_fixed_random": "random actions tip a block over: final qpos differs by 0.71, "
+                                  "the observed block rotation by 1.1, the achieved goal by "
+                                  "0.10 m [1e-3]",
+    "task_push_multicolor_n2_s1": "the push succeeds 93 steps from 2.1's [5 steps], the final "
+                                  "success differs, and the block ends 0.32 m from 2.1's final "
+                                  "position [5e-3]",
+    "render_multicolor_pick": "the images match; the blocks rest higher: the state differs by "
+                              "2.8e-4 in qpos [1e-4], 5.9e-3 in qvel [5e-5], the targets by "
+                              "3.2e-4 m [1e-4]",
+    "render_stack_frontview": "the images match; the construction is pushed apart harder: the "
+                              "state differs by 2.5e-3 in qpos [1e-4], 3.2e-2 in qvel [5e-5]",
+    "render_stack_fixed_topview": "the images match; the free blocks rest higher: the state "
+                                  "differs by 3.2e-4 in qpos [1e-4], 2.2e-3 in qvel [5e-5]",
+    "api_unstable_step": "the state the probe stores after each step differs as the "
+                         "constructions do: qpos by 0.25 (Stack Onto2), 7.6e-3 (Pick and Push) "
+                         "[5e-4]",
+    "info_push_red_n0_s2": "the scripted push leaves 2.1's trajectory: success differs on 25% of "
+                           "the steps [5%], the block-goal distance by 0.17 m [5e-3]",
+    "info_push_multicolor_n1_s1": "the scripted push leaves 2.1's trajectory and pushes the block "
+                                  "off the table: the block-goal distance ends 1.2e2 m apart",
+    "info_pick_multicolor_n2_s0": "the reward differs by 7.2e-3 [5e-3], the gripper-block "
+                                  "distance by 5.7e-3 m [5e-3]",
+    "info_pick_red_n1_s1": "the reward differs by 5.7e-3 [5e-3]",
+    "info_pick_odd_n2_s3": "success comes a step apart (a step's reward differs by 1 [5e-3]); the "
+                           "block speed differs by 0.19 [0.03], the block-goal distance by "
+                           "1.3e-2 m [5e-3]",
+    "info_stack_onto1_n2": _STACK_HELD.format(13) + ", the reward by 2.2e-2 [5e-3]",
+    "info_stack_onto1fixed_n2": _STACK_HELD.format(13) + ", the reward by 0.19, the staged reward "
+                                "by 0.10 [5e-3], the ManiSkill reward by 0.13 [0.03]",
+    "info_stack_onto2_n2": _STACK_HELD.format(12) + "; success comes at another step (a step's "
+                           "reward differs by 0.22 [5e-3]), the tower shifts 1.7e-2 m from 2.1's "
+                           "[5e-3]",
+    "info_stack_onto2fixed_n2": _STACK_HELD.format(12) + ", the reward by 0.23, the staged reward "
+                                "by 0.10 [5e-3], the ManiSkill reward by 0.14 [0.03]",
+    "info_stack_onto1fixed_n0_sparse": _STACK_HELD.format(13),
+    "info_stack_onto1fixed_n0_staged": _STACK_HELD.format(13),
+    "info_stack_onto1fixed_n0_maniskill": _STACK_HELD.format(13) + ", the reward by 1.0e-2 [5e-3]",
+    "info_stack_events": "object0 dropped at the corner of the xy tolerance is placed a step "
+                         "apart (that step's reward differs by 0.71 [5e-3]); pushing the free "
+                         "base shifts it 1.2e-2 m from 2.1's [5e-3]",
+    "info_grasp_events": "the push with closed fingers leaves 2.1's trajectory: success flips "
+                         "(the reward differs by 0.24 [5e-3]), the block contacts differ on 24% "
+                         "of the steps [5%]",
 }
 
 # native: plain MuJoCo 4.1. Beyond the box-box contacts of "standard", the weld that
@@ -140,6 +214,11 @@ _STANDARD = {
 # copied qacc into the warm start in place).
 _INIT_REACH = ("the arm settles under 4.1's weld 1.3e-3 from 2.1's joint angles [1e-6], so "
                "the gripper and the goal start 4.8e-5 m apart [1e-6]")
+_INIT_REACH_DEV = ("the arm settles under 4.1's weld 1.3e-3 from 2.1's joint angles [1e-6]; "
+                   "the gripper ends 2.2e-4 m from 2.1's [1e-6], and mocap_quat keeps the "
+                   "unnormalised value the env writes (0.29 from 2.1's normalised one [1e-6])")
+_RENDER_REACH_DEV = ("the images match; the arm settles 1.3e-3 from 2.1's joint angles [1e-4], "
+                     "mocap_quat stays unnormalised (0.29 [1e-4])")
 _NATIVE = {
     "init_reach_red_n0": _INIT_REACH,
     "init_reach_red_n2": _INIT_REACH,
@@ -216,6 +295,89 @@ _NATIVE = {
                               "qvel differs by 0.13 [5e-5]",
     "render_dataset_episode": "the episode drifts from 2.1's, so its last frame differs by "
                               "4.0/255 on average [3/255]",
+    # The dev branch's tasks.
+    "init_reach_multicolor_n2": _INIT_REACH_DEV,
+    "init_reach_shape_n0": _INIT_REACH_DEV,
+    "init_reach_shape_n4": _INIT_REACH_DEV,
+    "init_reach_shape_train_n1": _INIT_REACH_DEV,
+    "init_reach_shape_val_n4": _INIT_REACH_DEV,
+    "init_push_multicolor_n3": "the arm settles differently and the 4 blocks, created inside each "
+                               "other, are pushed apart harder: the initial qpos and qvel differ "
+                               "by 0.15 and 1.1 [1e-6, 5e-5]",
+    "init_pick_multicolor_n4": "the arm settles differently and the 5 blocks, created inside each "
+                               "other, are pushed apart harder: the initial qpos and qvel differ "
+                               "by 0.25 and 1.3 [1e-6, 5e-5]",
+    "init_stack_onto1_n0": "the arm settles 1.3e-3 from 2.1's joint angles and the 2 blocks rest "
+                           "0.32 mm higher: height_offset differs by 3.2e-4 m [1e-6], qvel by "
+                           "1.7e-3 [5e-5]",
+    "init_stack_onto2_n1": "the arm settles differently and the 4 blocks, created inside each "
+                           "other, are pushed apart harder: the initial qpos and qvel differ by "
+                           "0.15 and 1.1 [1e-6, 5e-5]",
+    "init_stack_onto1fixed_n2": "the arm settles 1.3e-3 from 2.1's joint angles and the free "
+                                "blocks, created as a stack, rest 0.37 mm higher: height_offset "
+                                "differs by 3.7e-4 m [1e-6], qvel by 1.5e-3 [5e-5]",
+    "init_stack_onto2fixed_n4": "the arm settles 1.3e-3 from 2.1's joint angles and the free "
+                                "blocks, created as a stack, rest 0.45 mm higher: height_offset "
+                                "differs by 4.5e-4 m [1e-6], qvel by 6.6e-3 [5e-5]",
+    "step_raw_stack": "in states from a scripted stack the contacts differ (other pairs, up to 8 "
+                      "more or fewer), so one physics step changes qacc by 1.8e2 [1e-3], qvel by "
+                      "0.35 [2e-6] and qpos by 3.5e-4 [1e-6]",
+    "step_env_stack": "one env step from those states changes qpos by 5.5e-2 [1e-5], the "
+                      "observation by 1.7e-2 [1e-5] and the reward by 4.0e-2 [1e-5]",
+    "step_raw_stack_fixed": "with object0 above a welded tower the contacts differ (2 more or "
+                            "fewer): one physics step changes qacc by 3.5e2 [1e-3], qvel by 0.68 "
+                            "[2e-6] and qpos by 1.4e-3 [1e-6]",
+    "step_env_stack_fixed": "one env step from those states changes qpos by 9.7e-2 [1e-5], the "
+                            "observation by 2.7e-2 [1e-5] and the reward by 1.7e-2 [1e-5]",
+    "rollout_shape_reach_axes": "the gripper follows its mocap target differently along each axis "
+                                "and ends 1.5e-2 m from 2.1's [1e-3] (qpos 8.5e-2 [1e-3])",
+    "rollout_multicolor_push_random": "random actions: final qpos differs by 4.8e-2, qvel by "
+                                      "7.7e-2, the observation by 7.3e-3 [1e-3]",
+    "rollout_stack_random": "random actions: final qpos differs by 0.18, the observation by "
+                            "2.0e-2, the reward by 7.6e-3 [1e-3]",
+    "rollout_stack_fixed_random": "random actions: final qpos differs by 5.0e-2, the observed "
+                                  "block rotation by 0.46, the achieved goal by 4.2e-2 m [1e-3]",
+    "task_push_multicolor_n2_s1": "the push succeeds 84 steps from 2.1's [5 steps] and the block "
+                                  "is pushed off the table: the achieved goal ends 49 m from "
+                                  "2.1's [5e-3]",
+    "render_shape_frontview": _RENDER_REACH_DEV,
+    "render_shape_topview": _RENDER_REACH_DEV,
+    "render_multicolor_pick": "the images match; the construction is pushed apart harder: the "
+                              "state differs by 1.5e-2 in qpos [1e-4], 0.83 in qvel [5e-5]",
+    "render_stack_frontview": "the images match; the construction is pushed apart harder: the "
+                              "state differs by 1.5e-2 in qpos [1e-4], 0.83 in qvel [5e-5]",
+    "render_stack_fixed_topview": "the images match; the arm settles differently and the free "
+                                  "blocks rest higher: the state differs by 1.3e-3 in qpos "
+                                  "[1e-4], 2.2e-3 in qvel [5e-5]",
+    "api_unstable_step": "the state the probe stores after each step differs as the arm and the "
+                         "constructions settle differently: qpos by 0.25 (Stack Onto2), 7.6e-3 "
+                         "(Pick and Push), 1.3e-3 (Reach) [5e-4]",
+    "info_push_red_n0_s2": "the scripted push leaves 2.1's trajectory: success differs on 22% of "
+                           "the steps [5%], the block-goal distance by 0.11 m [5e-3]",
+    "info_push_multicolor_n1_s1": "the scripted push leaves 2.1's trajectory: success differs on "
+                                  "14% of the steps [5%], the reward by 0.62 [5e-3]",
+    "info_pick_multicolor_n2_s0": "the reward differs by 6.2e-3 [5e-3], the gripper-block "
+                                  "distance by 5.7e-3 m [5e-3]",
+    "info_pick_red_n1_s1": "the scripted pick lifts the block at other steps: the lift differs by 0.32 m, the reward by 0.76 [5e-3]",
+    "info_pick_odd_n2_s3": "success comes a step apart (a step's reward differs by 1 [5e-3]); the "
+                           "block speed differs by 8.4e-2 [0.03], the block contacts on 7% of the "
+                           "steps [5%]",
+    "info_stack_onto1_n2": _STACK_HELD.format(13) + ", the reward by 2.6e-2 [5e-3]",
+    "info_stack_onto1fixed_n2": _STACK_HELD.format(13) + ", the reward by 0.19, the staged reward "
+                                "by 0.10 [5e-3], the ManiSkill reward by 0.13 [0.03]",
+    "info_stack_onto2_n2": _STACK_HELD.format(13) + ", the reward by 0.22 [5e-3]; the tower "
+                           "shifts 1.4e-2 m from 2.1's [5e-3]",
+    "info_stack_onto2fixed_n2": _STACK_HELD.format(13) + ", the reward by 0.23, the staged reward "
+                                "by 0.10 [5e-3], the ManiSkill reward by 0.14 [0.03]",
+    "info_stack_onto1fixed_n0_sparse": _STACK_HELD.format(13),
+    "info_stack_onto1fixed_n0_staged": _STACK_HELD.format(13),
+    "info_stack_onto1fixed_n0_maniskill": _STACK_HELD.format(13) + ", the reward by 7.9e-3 [5e-3]",
+    "info_stack_events": "object0 dropped at the corner of the xy tolerance is placed a step "
+                         "apart (that step's reward differs by 0.71 [5e-3]); pushing the welded "
+                         "tower's top block, the grasp is 3.7e-2 m off-centre from 2.1's [5e-3]",
+    "info_grasp_events": "the push with closed fingers leaves 2.1's trajectory: success flips "
+                         "(the reward differs by 0.44 [5e-3]), the block contacts differ on 24% "
+                         "of the steps [5%]",
 }
 
 MODE_DIFFERENCES = {"standard": _STANDARD, "native": _NATIVE}
