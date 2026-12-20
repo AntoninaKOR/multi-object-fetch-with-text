@@ -34,9 +34,21 @@ pip install git+https://github.com/ugadiarov-la-phystech-edu/fbc.git@master
 pip install -e .
 ```
 
-On Linux without a display, rendering uses EGL (set `MUJOCO_GL` to choose another backend). Each environment
-writes its MJCF next to a copy of fbc's assets in
+Each environment writes its MJCF next to a copy of fbc's assets in
 `~/.cache/multi_object_fetch/<fingerprint>/`; a new version of those assets gets a new copy.
+
+### Rendering without a display
+On Linux without a display, rendering uses EGL, on the GPU. `MUJOCO_GL=osmesa` renders on the CPU instead, with
+OSMesa, which the conda environment installs (`mesalib` below 25.1: later Mesa releases have no OSMesa). Set the
+variable before MuJoCo is imported, e.g. before starting Python, so that subprocesses inherit it.
+
+Use OSMesa where EGL does not work. On some GPU servers EGL renders correctly in one process but returns black
+frames, hangs or crashes as soon as a second process uses the GPU, which rules out environments in parallel worker
+processes next to a GPU learner. OSMesa is about 3 times slower per environment (11 ms against 4 ms for a 64×64
+frame and two simulator steps), but independent of the GPU. With many environments in parallel, set
+`LP_NUM_THREADS=1`: otherwise OSMesa starts a rendering thread per visible CPU in every process.
+
+Without conda, OSMesa comes from the system (on Ubuntu, `apt install libosmesa6`).
 
 ### Behaviour compared with mujoco-py 2.1
 MuJoCo 4.1 simulates the environments a little differently from 2.1. fbc's compat layer

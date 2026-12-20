@@ -4,6 +4,7 @@ channels:
   - defaults
 dependencies:
   - python==3.11
+  - mesalib<25.1  # OSMesa, for MUJOCO_GL=osmesa (CPU rendering); Mesa 25.1 and later have none
   - pip
   - pip:
     - colormath
