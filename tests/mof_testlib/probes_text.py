@@ -609,7 +609,9 @@ register("render_language_overlay", "render", language_overlay, compare=probes_r
          compare_pinned=probes_render.compare_render_pinned)
 register("api_text_episodes", "api", text_episodes)
 register("api_text_errors", "api", text_errors)
-register("api_unstable_step", "api", unstable_step)
+# The port returns to the last good step instead (test_port.py).
+register("api_unstable_step", "api", unstable_step,
+         compare=goldens.compare_without("*/phys/*", "*/initial_qpos_equal"))
 register("api_text_pickling", "api", text_pickling)
 register("api_language_env", "api", language_env)
 

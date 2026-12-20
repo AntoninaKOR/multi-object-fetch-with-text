@@ -73,9 +73,6 @@ KNOWN_PORT_DIFFERENCES = {
     "info_push_multicolor_n1_s1": "from step 31, when a fingertip grazes the block, the push leaves 2.1's "
                                   "trajectory; it ends pushing the block off the table (88 m below, there "
                                   "is no floor)",
-    # Changed on purpose.
-    "api_unstable_step": "a step that blows up returns the observation and the state of the last good "
-                         "step; 2.1 returned the state stored at construction",
 }
 
 # Further differences per physics mode (FBC_PHYSICS); "exact" has none.

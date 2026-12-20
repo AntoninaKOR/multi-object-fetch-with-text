@@ -136,6 +136,19 @@ def compare(actual_flat, golden_flat, policy):
     return results
 
 
+def compare_without(*patterns):
+    """A probe comparison that leaves out, on the port, the keys matching ``patterns``: what the port
+    changes on purpose, and checks in its own tests. The reference still compares every key."""
+    def compare_rest(actual_flat, golden_flat, policy):
+        from mof_testlib import backend
+        if not backend.IS_REFERENCE:
+            actual_flat, golden_flat = ({key: value for key, value in flat.items()
+                                         if not any(fnmatch.fnmatchcase(key, p) for p in patterns)}
+                                        for flat in (actual_flat, golden_flat))
+        return compare(actual_flat, golden_flat, policy)
+    return compare_rest
+
+
 def failure_report(name, results, limit=25):
     bad = [r for r in results if not r.ok]
     lines = [f"{name}: {len(bad)} of {len(results)} keys differ from the golden"]

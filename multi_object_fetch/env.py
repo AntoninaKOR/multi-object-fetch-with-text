@@ -1,5 +1,4 @@
 from abc import ABC, abstractmethod
-import copy
 import random
 import os
 import gym
@@ -198,6 +197,10 @@ class ColorsMixin(ABC):
         return self.delta_e_cie2000(red_lab, color_lab)
 
 
+def _copy_obs(obs):
+    return {key: value.copy() for key, value in obs.items()}
+
+
 class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, ABC):
     def __init__(self, initial_qpos: Dict[str, Any], obs_type: str = "dictstate", object_size: float = 0.045,
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
@@ -294,30 +297,31 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         obs = super().reset()
         # Move the target0 site to the new goal; otherwise only render() does it, and success() reads the site.
         self._render_callback()
-        return self._keep_last_good(obs)
+        return obs
 
     def step(self, action):
+        last_good_state = self.sim.get_state()
         try:
             obs, reward, done, info = super().step(action)
         except MujocoException:
             # Random / large actions can blow up contacts; end the episode cleanly where it was: back to the
-            # state and observation of the last good step (or of the reset).
+            # state and the observation before this step.
             # Per-step quantities are omitted: the step did not happen.
-            self.sim.set_state(self._last_good_state)
+            self.sim.set_state(last_good_state)
             self.sim.forward()
             info = {"success": False, "unstable": True, **self.episode_info()}
-            return copy.deepcopy(self._last_good_obs), 0.0, True, info
-        self._keep_last_good(obs)
+            return _copy_obs(self._last_obs), 0.0, True, info
         info["success"] = self.success()
         info["unstable"] = False
         info.update(self.episode_info())
         info.update(self.step_info())
         return obs, reward, done, info
 
-    def _keep_last_good(self, obs):
-        """Keep the state and a copy of the observation, for a step that blows up to return to."""
-        self._last_good_state = self.sim.get_state()
-        self._last_good_obs = copy.deepcopy(obs)
+    def _get_obs(self):
+        obs = super()._get_obs()
+        # For a step that blows up: rebuilt after the state is restored, the observation would differ, since
+        # the positions in it are computed before a step's last integration.
+        self._last_obs = _copy_obs(obs)
         return obs
 
     def _reset_sim(self):
@@ -591,7 +595,8 @@ class ReachEnv(MultiObjectFetchEnv):
             did_reset_sim = self._reset_sim()
         # Move the target0 site to the new goal; otherwise only render() does it, and success() reads the site.
         self._render_callback()
-        return self._keep_last_good(self._get_obs())
+        obs = self._get_obs()
+        return obs
 
     def compute_reward(self, achieved_goal, goal, info):
         if self.reward_type == 'Sparse':

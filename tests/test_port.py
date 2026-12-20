@@ -1,4 +1,5 @@
 """Port only: what the MuJoCo 4.1 port adds beyond parity with mujoco-py 2.1."""
+import copy
 import os
 import pickle
 import re
@@ -17,7 +18,7 @@ from mof_testlib import backend, bootstrap, scenarios
 pytestmark = pytest.mark.skipif(backend.IS_REFERENCE, reason="tests the MuJoCo 4.1 port")
 
 if not backend.IS_REFERENCE:
-    from fbc.envs.robotics import mujoco_compat
+    from fbc.envs.robotics import fetch_env, mujoco_compat
     from multi_object_fetch import env as mof_env
 
 
@@ -57,8 +58,10 @@ def _blow_up(self, action):
     raise backend.MujocoException("forced instability")
 
 
-def _copy(obs):
-    return {key: np.array(value, copy=True) for key, value in obs.items()}
+@pytest.fixture
+def blow_up(monkeypatch):
+    """Call it to make every later env step diverge (``monkeypatch.undo()`` ends that)."""
+    return lambda: monkeypatch.setattr(fetch_env.FetchEnv, "step", _blow_up)
 
 
 def _assert_same_obs(obs, expected):
@@ -67,72 +70,57 @@ def _assert_same_obs(obs, expected):
         np.testing.assert_array_equal(obs[key], expected[key], err_msg=key)
 
 
-def _sim_state(env):
-    sim = env.unwrapped.sim
-    return np.array(sim.data.qpos, copy=True), np.array(sim.data.qvel, copy=True)
+def _full_state(env):
+    """The simulation state but the solver's warm start, which forward() rewrites in standard and
+    exact physics, as MuJoCo 2.1 did."""
+    state = backend.get_full_state(env.unwrapped.sim)
+    del state["qacc_warmstart"]
+    return state
 
 
 def _unstable_env(environment, task, steps=SCRIPT):
-    """A seeded env after ``steps``: the last good observation and simulation state."""
+    """A seeded env after ``steps``, with the observation of the last one."""
     env = gym.make(scenarios.env_id(environment, task, 2))
     obs = scenarios.reset(env, 3)
     for action in steps:
         obs, *_ = env.step(np.array(action))
-    return env, _copy(obs), _sim_state(env)
+    return env, obs
 
 
+@pytest.mark.parametrize("steps", [SCRIPT, ()], ids=["later_step", "first_step"])
 @pytest.mark.parametrize("environment, task", UNSTABLE_TASKS)
-def test_an_unstable_step_returns_the_last_good_observation(environment, task, monkeypatch):
+def test_an_unstable_step_returns_the_last_good_observation(environment, task, steps, blow_up):
     """A step that raises MujocoException ends the episode where it was: the observation and the
-    simulation are those of the last good step, not the state stored at construction."""
-    from fbc.envs.robotics import fetch_env
-    env, kept, state = _unstable_env(environment, task)
-    monkeypatch.setattr(fetch_env.FetchEnv, "step", _blow_up)
+    simulation are those of the last good step (or of the reset), not the state stored at construction."""
+    env, kept = _unstable_env(environment, task, steps)
+    kept, state = copy.deepcopy(kept), _full_state(env)
+    blow_up()
     obs, reward, done, info = env.step(np.zeros(4))
     assert (reward, done, info["unstable"], info["success"]) == (0.0, True, True, False)
     _assert_same_obs(obs, kept)
-    for after, before in zip(_sim_state(env), state):
-        np.testing.assert_array_equal(after, before)
+    _assert_same_obs(_full_state(env), state)
     env.close()
 
 
-@pytest.mark.parametrize("environment, task", UNSTABLE_TASKS)
-def test_an_unstable_first_step_returns_the_reset_observation(environment, task, monkeypatch):
-    from fbc.envs.robotics import fetch_env
-    env, kept, state = _unstable_env(environment, task, steps=())
-    monkeypatch.setattr(fetch_env.FetchEnv, "step", _blow_up)
-    obs, _, done, info = env.step(np.zeros(4))
-    assert done and info["unstable"]
-    _assert_same_obs(obs, kept)
-    for after, before in zip(_sim_state(env), state):
-        np.testing.assert_array_equal(after, before)
-    env.close()
-
-
-def test_an_unstable_step_renders_the_last_good_frame(monkeypatch):
-    from fbc.envs.robotics import fetch_env
-    env, _, _ = _unstable_env("Push", "Red")
+def test_an_unstable_step_renders_the_last_good_frame(blow_up):
+    env, _ = _unstable_env("Push", "Red")
     frame = env.render(mode="rgb_array", size=(64, 64)).astype(int)
-    monkeypatch.setattr(fetch_env.FetchEnv, "step", _blow_up)
+    blow_up()
     env.step(np.zeros(4))
     after = env.render(mode="rgb_array", size=(64, 64)).astype(int)
-    assert np.isfinite(env.unwrapped.sim.data.qpos).all()
     # The GPU rasteriser may differ by a level or two on a few pixels between renders.
     assert np.mean(np.abs(after - frame) > 2) <= 1e-3
     env.close()
 
 
-def test_the_last_good_observation_is_kept_apart_from_the_returned_ones(monkeypatch):
+def test_the_last_good_observation_is_kept_apart_from_the_returned_ones(blow_up):
     """Changing a returned observation in place does not change what a later unstable step returns,
     also for two unstable steps in a row."""
-    from fbc.envs.robotics import fetch_env
-    env = gym.make(scenarios.env_id("Pick", "Multicolor", 2))
-    scenarios.reset(env, 3)
-    obs, *_ = env.step(np.array(SCRIPT[0]))
-    kept = _copy(obs)
+    env, obs = _unstable_env("Pick", "Multicolor", SCRIPT[:1])
+    kept = copy.deepcopy(obs)
     for value in obs.values():
         value[...] = 0
-    monkeypatch.setattr(fetch_env.FetchEnv, "step", _blow_up)
+    blow_up()
     first, *_ = env.step(np.zeros(4))
     _assert_same_obs(first, kept)
     for value in first.values():
@@ -144,16 +132,15 @@ def test_the_last_good_observation_is_kept_apart_from_the_returned_ones(monkeypa
 
 
 @pytest.mark.parametrize("environment, task", [("Push", "Red"), ("Stack", "Onto2")])
-def test_a_reset_after_an_unstable_step_starts_as_before(environment, task, monkeypatch):
+def test_a_reset_after_an_unstable_step_starts_as_before(environment, task, blow_up, monkeypatch):
     """The next episode starts as one after a normal episode does: the same seed gives the same
     reset observation, and the blocks are at rest."""
-    from fbc.envs.robotics import fetch_env
-    env = gym.make(scenarios.env_id(environment, task, 2))
-    first = _copy(scenarios.reset(env, 3))
+    env, first = _unstable_env(environment, task, steps=())
+    first = copy.deepcopy(first)
     env.step(np.array(SCRIPT[0]))
-    with monkeypatch.context() as patch:
-        patch.setattr(fetch_env.FetchEnv, "step", _blow_up)
-        env.step(np.zeros(4))
+    blow_up()
+    env.step(np.zeros(4))
+    monkeypatch.undo()
     _assert_same_obs(scenarios.reset(env, 3), first)
     sim = env.unwrapped.sim
     free = [f"{o}:joint" for o in env.unwrapped.object_names if f"{o}:joint" in sim.model.joint_names]

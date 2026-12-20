@@ -33,7 +33,8 @@ Run `python tests/parity_report.py --keys` under either interpreter for the live
   to that step's simulation state (or the reset's) and returns a copy of its observation. `dev`
   went back to the state stored at construction, so the last observation, and a frame rendered
   after it (as `datasets/generate.py` saves), showed the blocks and arm where the env was
-  built. `api_unstable_step` therefore differs from 2.1 in every mode.
+  built. On the port, `api_unstable_step` leaves the observation and state it records out of
+  the comparison with 2.1 (`test_port.py` checks them).
 - The asset cache is keyed by a fingerprint of fbc's assets
   (`~/.cache/multi_object_fetch/<fingerprint>/`), so the 2.1 and 4.1 assets, which
   differ, no longer overwrite each other, and an updated fbc gets a
