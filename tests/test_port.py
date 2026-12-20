@@ -312,9 +312,10 @@ np.save(sys.argv[1], np.stack(frames))
 def _render_frames(backend_name, path, env_ids):
     """Frames rendered in a fresh process with MUJOCO_GL=backend_name, and the GL context class it used.
     LD_LIBRARY_PATH is dropped: the libraries must come from the environment itself."""
-    environ = {k: v for k, v in os.environ.items() if k not in ("LD_LIBRARY_PATH", "PYOPENGL_PLATFORM")}
-    environ.update(MUJOCO_GL=backend_name, PYTHONPATH=os.pathsep.join(
-        str(p) for p in (bootstrap.PACKAGE_ROOT, bootstrap.FBC_ROOT) if p is not None))
+    environ = bootstrap.subprocess_env()
+    for name in ("LD_LIBRARY_PATH", "PYOPENGL_PLATFORM"):
+        environ.pop(name, None)
+    environ["MUJOCO_GL"] = backend_name
     result = subprocess.run([sys.executable, "-c", _RENDER_FRAMES, str(path), *env_ids], env=environ,
                             capture_output=True, text=True, timeout=300)
     assert result.returncode == 0, result.stderr[-3000:]
@@ -327,8 +328,8 @@ def test_osmesa_renders_like_egl(tmp_path):
     egl, egl_context = _render_frames("egl", tmp_path / "egl.npy", env_ids)
     osmesa, osmesa_context = _render_frames("osmesa", tmp_path / "osmesa.npy", env_ids)
     assert "egl" in egl_context and "osmesa" in osmesa_context, (egl_context, osmesa_context)
-    assert osmesa.shape == egl.shape == (6, 64, 64, 3)
-    assert (osmesa.reshape(6, -1).std(axis=1) > 20).all()
+    assert osmesa.shape == egl.shape == (2 * len(env_ids), 64, 64, 3)
+    assert (osmesa.reshape(len(osmesa), -1).std(axis=1) > 20).all()
     assert np.abs(osmesa.astype(float) - egl).mean() < 2.0
 
 
