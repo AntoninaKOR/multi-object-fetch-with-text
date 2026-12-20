@@ -2,7 +2,8 @@
 
 Visual RL environments for multi-object reasoning and manipulation with a Fetch robot. 
 The following table shows examples of the different environments (Reach, Push, and Pick) as well as the relational
-reasoning tasks (Red, Reddest, Odd, OddGroups).
+reasoning tasks (Red, Reddest, Odd, OddGroups). Multicolor samples a random target color each episode and names it in
+the instruction; MulticolorShape (Reach) names a color and a shape; Stack puts one block on another.
 
 |           |                             Red                             |                            Reddest                             |                           Odd                            |                           OddGroups                            |
 |:----------|:-----------------------------------------------------------:|:--------------------------------------------------------------:|:--------------------------------------------------------:|:--------------------------------------------------------------:|
@@ -41,7 +42,7 @@ runs each simulation in one of three physics modes, chosen with the environment 
 `FBC_PHYSICS=native|standard|exact` (set it before starting Python, so that subprocesses inherit it):
 
 - `native` (default): plain MuJoCo 4.1, 1.5-2x faster than mujoco-py 2.1. Reach and Pick tasks still succeed as in
-  2.1, but trajectories drift from 2.1's, and scripted pushes end differently.
+  2.1, but trajectories drift from 2.1's, and scripted pushes and stacks end differently.
 - `standard`: MuJoCo 2.1's weld, contact margins and convex collider restored, but MuJoCo 4.1's box-box contacts.
   2.1's box-box collider reported half the depth of face-to-face contacts, and since the environments create
   their blocks inside each other, construction with several blocks differs noticeably from 2.1. About 3x
@@ -52,7 +53,7 @@ runs each simulation in one of three physics modes, chosen with the environment 
 The measured differences per mode are listed in [tests/PARITY.md](tests/PARITY.md).
 `FBC_EMULATE_MUJOCO21_BOXBOX_DEPTH=1` still selects `exact`, with a deprecation warning.
 
-One deliberate change: Push and Pick blocks start at rest after a reset. The state each reset restores is
+One deliberate change: Push, Pick and Stack blocks start at rest after a reset. The state each reset restores is
 taken after the blocks, created inside each other, were pushed apart for 10 steps, and the original
 environments kept its block velocities (up to 1.4 m/s with four distractors), so blocks jumped by several
 millimetres in the first step. Pass `zero_object_velocities=False` to `gym.make` to keep them as 2.1 did.
@@ -76,10 +77,17 @@ python examples/run.py --policy user --task Odd --num_distractors 2 --environmen
 
 The following arguments are used to configure the environments and can be tested in `examples/run.py`:
 - `policy`: whether to control the robot with the keyboard (`user`) or run a random policy (`random`).
-- `environment`: `Reach`, `Push` or `Pick`.
-- `task`: `Red`, `Reddest`, `Odd` or `OddGroups`.
+- `environment`: `Reach`, `Push`, `Pick` or `Stack`.
+- `task`: `Red`, `Reddest`, `Odd`, `OddGroups`, `Multicolor` or `MulticolorShape` (Reach only); for `Stack`,
+  `Onto1`, `Onto1Fixed`, `Onto2` or `Onto2Fixed`.
 - `num_distractors`: the number of distractor targets or blocks, 0 to 4 (at least 2 for `Odd` and 4 for `OddGroups`).
-- `reward_type`: `Sparse` or `Dense`.
+- `reward_type`: `Sparse` or `Dense`; for `Stack` also `Staged` or `ManiSkill`.
+- `no_language`: do not stream the instruction (see below).
+- `repeat_task_every`: stream the instruction again this many steps after the previous stream ended (20).
+- `no_viz`: do not draw the instruction on the frame.
+
+By default `examples/run.py` wraps the env in `LanguageWrapper`, which streams one T5 token per step in parallel
+with the actions (`token`, `token_embed` in the observation) and draws the instruction on the frame.
 
 ## Environments
 ```python
@@ -98,6 +106,9 @@ Environment IDs have the form `{Environment}{Task}_{N}Distractors_{Reward}-v1`, 
 - `Push` (100 steps): push the target block to the goal on the table; the gripper stays closed.
 - `Pick` (100 steps): move the target block to the goal, which floats up to 0.3 m above the table in half of
   the episodes.
+- `Stack` (100 steps): put one block on another, see below.
+
+`Multicolor` and `MulticolorShape` episodes are twice as long (100 steps for Reach, 200 for Push and Pick).
 
 The task decides which object is the target, by its colour:
 
@@ -105,6 +116,9 @@ The task decides which object is the target, by its colour:
 - `Reddest`: every object has a different colour; the target is the one closest to red (CIEDE2000).
 - `Odd`: the distractors share one colour; the target has another.
 - `OddGroups`: the distractors form two groups of one colour each; the target has a third.
+- `Multicolor`: each episode picks a random target colour, and the instruction names it (e.g.
+  `pick up the turquoise object`).
+- `MulticolorShape` (Reach only): the instruction names a colour and a shape, see below.
 
 An episode succeeds (`info["success"]`) when the gripper (Reach) or the target block (Push, Pick) is within 5 cm
 of the target. The `Sparse` reward is -1 until then and 0 after. The `Dense` reward is `exp(-20 d)` for Reach,
@@ -112,7 +126,85 @@ with `d` the distance from the gripper to the target, and `0.9 exp(-20 d_goal) +
 Push and Pick, with the distances from the target block to the goal and to the gripper.
 
 `env.render(mode="rgb_array", size=(width, height))` returns the front camera's image (512×512 by default);
-`mode="seg"` returns a segmentation mask instead.
+`mode="seg"` returns a segmentation mask instead. `env.instruction` is the episode's instruction, and `info` reports
+per-step metrics besides `success`: distances, whether the target is grasped (from the finger contacts), lifted,
+held or placed, its speed, and for Stack the state of the tower.
+
+### Stack
+Put one block on another (e.g. `put the red block on the blue block`); both colors are random each episode and the
+distractors are extra loose blocks. There is no target location: the goal is the top of the base block, wherever it
+is. In `Onto1` the base is a single block on the table; in `Onto2` it is the top block of a two-block tower that
+stands ready at the start of the episode (the instruction names the top block). In `Onto1Fixed` / `Onto2Fixed` the
+base (the whole tower) is welded in place; otherwise every block is free and can be pushed or knocked over (the
+episode goes on). A tower starts at least 12 cm (xy) from the gripper's start, which is at the height of the tower's
+second block.
+
+Success: the block rests on the base (its center within the half-diagonal of the base's top face horizontally, one
+block height above it), the tower still stands (each block on top of the one below in the same sense), and the
+block is released and still; holding it there does not count. The episode ends early, failed, if the block or a
+tower block falls off the table (a distractor falling off does not end it).
+
+- `Dense`: 1 on success and otherwise `0.8 exp(-20 d) + 0.1 exp(-10 g)` (d: block to the top of the base, g:
+  gripper to block).
+- `Sparse`: -1 until success.
+- `Staged`: a stepped dense reward where every stage raises a floor: reach the block 0–0.2, grasped 0.4, lifted to
+  the stacking height 0.5, aligned over the base up to +0.2, lowered onto it up to +0.1, on the base 0.8 while held
+  and 0.9 once released, placed 1.
+- `ManiSkill`: ManiSkill StackCube-v1's normalized dense reward, `compute_dense_reward / 8`: reach
+  `2(1 - tanh(5g))`, grasped `4 + (1 - tanh(5d))`, on the base `6 + (ungrasp + static) / 2` (finger opening
+  fraction, `1 - tanh(10 v + w)`), placed 8; grasp, on-base and success use this env's definitions.
+
+```
+python examples/run.py --policy user --task Onto1Fixed --num_distractors 2 --environment Stack
+```
+
+### MulticolorShape
+Targets and distractors are spheres, cubes, or the Language Table block shapes moon, star and pentagon, and the
+instruction names color and shape (e.g. `reach the red star`). With at least one distractor, one of them has the
+target's color and another shape; with at least two, another has the target's shape and another color; every
+(color, shape) pair appears at most once. `target_shape` in `info` indexes `MULTISHAPE_NAMES`. The mesh shapes are
+visual only, like the sites: 8 cm across (the sphere's diameter), never touched by the gripper. They face the
+frontview camera, so the outline stays readable, with a random twist per episode for variety (up to 30 degrees in
+the outline's plane and 20 degrees out of it; `ReachEnv.MESH_MAX_ROLL` / `MESH_MAX_TILT`). Cubes are twisted too:
+any turn about the vertical and up to 20 degrees of tilt (`CUBE_MAX_YAW` / `CUBE_MAX_TILT`). The mesh shapes are STL
+files in `multi_object_fetch/assets/meshes`, converted from Language Table's OBJ blocks with
+`scripts/convert_language_table_meshes.py` (the environments were written for MuJoCo 2.1, which cannot read OBJ).
+```
+python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Reach
+```
+
+Held-out color-shape pairs, to test generalization to unseen combinations: `_Train` IDs (e.g.
+`ReachMulticolorShape_4Distractors_Dense_Train-v1`) never show a held-out pair, on the target or any distractor;
+`_Val` IDs always instruct a held-out pair (distractors may use any pair). IDs without a suffix use every pair. The
+default held-out pairs (`MULTICOLORSHAPE_HELDOUT`) are 4 colors per shape; every color still appears in training
+with at least 3 shapes, and both guaranteed distractors (same color, same shape) exist in every split:
+
+| shape | held-out colors |
+|:--|:--|
+| sphere | green, dark slate gray, saddle brown, midnight blue |
+| cube | dark green, dark khaki, turquoise, red |
+| moon | orange, yellow, violet red, blue |
+| star | spring green, thistle, magenta, dodger blue |
+| pentagon | green, dark slate gray, saddle brown, midnight blue |
+
+Other pairs can be held out with `gym.make(..., split='train' or 'val', heldout_pairs=[('red', 'star'), ...])`.
+The `_Train` / `_Val` IDs have a fourth `_`-separated part, so they go through `gym.make`; dynalang's `mof_` task
+names (`{Env}{Task}_{n}Distractors_{Reward}-v1`) do not parse them.
+
+### Language
+Task instructions are a closed set listed in `multi_object_fetch/language/sentences.txt`. Token ids and T5-small
+embeddings are precomputed into `multi_object_fetch/language/embeds.pkl`, so the environment does not need a
+language model at runtime. `multi_object_fetch.language.LanguageWrapper` streams the instruction one token per step.
+
+A cached `embeds.pkl` is included in the repo (and in the installed package). Rebuild it after editing
+`sentences.txt`:
+```
+pip install torch transformers
+python scripts/embed_offline.py \
+  --infile multi_object_fetch/language/sentences.txt \
+  --outfile multi_object_fetch/language/embeds.pkl \
+  --model t5
+```
 
 ## Datasets
 `datasets/generate.py` records episodes of a random policy, for example:
@@ -126,3 +218,4 @@ is repeated for two steps by default (`--action_repeat`). An existing `--dataset
 
 ## Credits
 This repository is an extension of the environments in [fetch-block-construction](https://github.com/richardrl/fetch-block-construction).
+The moon, star and pentagon meshes are from [Language Table](https://github.com/google-research/language-table) (Apache 2.0).
