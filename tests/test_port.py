@@ -46,6 +46,26 @@ def test_blocks_start_at_rest_by_default(environment):
     np.testing.assert_array_equal(obs["desired_goal"], obs_kept["desired_goal"])
 
 
+@pytest.mark.parametrize("environment, task", [("Push", "Red"), ("Pick", "Multicolor"), ("Stack", "Onto2")])
+def test_blocks_are_at_rest_after_an_unstable_step(environment, task, monkeypatch):
+    """A step that raises MujocoException restores the stored state; by default its blocks stop too."""
+    from fbc.envs.robotics import fetch_env
+
+    def explode(self, action):
+        raise backend.MujocoException("forced instability")
+
+    env = gym.make(scenarios.env_id(environment, task, 2))
+    scenarios.reset(env, 3)
+    env.step(np.array([0.5, -0.5, 0.2, 1.0]))
+    monkeypatch.setattr(fetch_env.FetchEnv, "step", explode)
+    obs, reward, done, info = env.step(np.zeros(4))
+    assert info["unstable"] and done
+    sim = env.unwrapped.sim
+    free = [f"{o}:joint" for o in env.unwrapped.object_names if f"{o}:joint" in sim.model.joint_names]
+    np.testing.assert_array_equal([sim.data.get_joint_qvel(n) for n in free], 0)
+    env.close()
+
+
 def test_resting_blocks_move_less_in_the_first_step():
     moved = {}
     for option in (True, False):

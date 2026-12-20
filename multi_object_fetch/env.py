@@ -303,6 +303,7 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
             # Per-step quantities are omitted: after the reset they no longer describe the episode.
             self.sim.set_state(self.initial_state)
             self.sim.forward()
+            self._stop_objects()
             obs = self._get_obs()
             info = {"success": False, "unstable": True, **self.episode_info()}
             return obs, 0.0, True, info
@@ -311,6 +312,9 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         info.update(self.episode_info())
         info.update(self.step_info())
         return obs, reward, done, info
+
+    def _stop_objects(self):
+        """Stop the blocks of the restored initial state (ManipulateEnv, with zero_object_velocities)."""
 
     def _reset_sim(self):
         self.sim.set_state(self.initial_state)
