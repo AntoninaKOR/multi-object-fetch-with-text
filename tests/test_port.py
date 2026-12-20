@@ -289,6 +289,49 @@ def test_exact_physics_reaches_the_environments(monkeypatch):
     assert heights["exact"] < heights["standard"] - 1e-4
 
 
+_RENDER_FRAMES = """
+import sys
+import gym
+import numpy as np
+import multi_object_fetch  # noqa: F401  (registers the environments)
+from mujoco.rendering.classic import gl_context
+print(gl_context.GLContext.__module__)
+frames = []
+for env_id in sys.argv[2:]:
+    env = gym.make(env_id)
+    env.seed(0)
+    env.reset()
+    for action in ([0.5, -0.5, 0.2, 1.0], [0.0, 0.0, 0.0, -1.0]):
+        env.step(np.array(action))
+        frames.append(env.render(mode="rgb_array", size=(64, 64)))
+    env.close()
+np.save(sys.argv[1], np.stack(frames))
+"""
+
+
+def _render_frames(backend_name, path, env_ids):
+    """Frames rendered in a fresh process with MUJOCO_GL=backend_name, and the GL context class it used.
+    LD_LIBRARY_PATH is dropped: the libraries must come from the environment itself."""
+    environ = {k: v for k, v in os.environ.items() if k not in ("LD_LIBRARY_PATH", "PYOPENGL_PLATFORM")}
+    environ.update(MUJOCO_GL=backend_name, PYTHONPATH=os.pathsep.join(
+        str(p) for p in (bootstrap.PACKAGE_ROOT, bootstrap.FBC_ROOT) if p is not None))
+    result = subprocess.run([sys.executable, "-c", _RENDER_FRAMES, str(path), *env_ids], env=environ,
+                            capture_output=True, text=True, timeout=300)
+    assert result.returncode == 0, result.stderr[-3000:]
+    return np.load(path), result.stdout.strip().splitlines()[0]
+
+
+def test_osmesa_renders_like_egl(tmp_path):
+    """environment.yml installs OSMesa (software rendering), for machines where EGL does not work."""
+    env_ids = [scenarios.env_id(e) for e in ("Reach", "Push", "Pick")]
+    egl, egl_context = _render_frames("egl", tmp_path / "egl.npy", env_ids)
+    osmesa, osmesa_context = _render_frames("osmesa", tmp_path / "osmesa.npy", env_ids)
+    assert "egl" in egl_context and "osmesa" in osmesa_context, (egl_context, osmesa_context)
+    assert osmesa.shape == egl.shape == (6, 64, 64, 3)
+    assert (osmesa.reshape(6, -1).std(axis=1) > 20).all()
+    assert np.abs(osmesa.astype(float) - egl).mean() < 2.0
+
+
 def test_a_built_wheel_carries_the_data_files(tmp_path):
     """Not only editable installs: the language cache, sentences and meshes are package data."""
     source = tmp_path / "source"   # a copy: building writes build/ next to setup.py
