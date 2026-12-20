@@ -1,15 +1,15 @@
 #!/bin/bash
-# Create the conda environment from environment.yml and install into it fbc, the MuJoCo 4.1
-# port of fetch-block-construction, and this package (both in editable mode).
+# Create the conda environment from environment.yml, which installs fbc, the MuJoCo 4.1 port of
+# fetch-block-construction, from https://github.com/ugadiarov-la-phystech-edu/fbc (branch master),
+# and install this package into it in editable mode.
 #
-# FBC_DIR names fbc's checkout (default: ../fbc), cloned from
-# https://github.com/ugadiarov-la-phystech-edu/fbc
+# To work on fbc itself, set FBC_DIR to a checkout of it: fbc is then installed from there, in
+# editable mode, in place of the copy from GitHub.
 
 CONDA_ENV_NAME=$(head -1 ./environment.yml | cut -f2 -d' ')
-FBC_DIR="${FBC_DIR:-../fbc}"
 
-if [ ! -f "$FBC_DIR/setup.py" ]; then
-    echo "fbc not found in $FBC_DIR. Set FBC_DIR to its checkout."
+if [ -n "$FBC_DIR" ] && [ ! -f "$FBC_DIR/setup.py" ]; then
+    echo "fbc not found in FBC_DIR=$FBC_DIR."
     exit 1
 fi
 
@@ -40,6 +40,8 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# Install fbc and the Python package.
-pip install -e "$FBC_DIR"
+# Install the Python package, and fbc from its checkout if FBC_DIR is set.
+if [ -n "$FBC_DIR" ]; then
+    pip install -e "$FBC_DIR"
+fi
 pip install -e .

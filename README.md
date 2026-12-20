@@ -15,20 +15,22 @@ the instruction; MulticolorShape (Reach) names a color and a shape; Stack puts o
 The environments run on the official MuJoCo Python bindings (`mujoco` 4.1) and on
 [fbc](https://github.com/ugadiarov-la-phystech-edu/fbc), the MuJoCo 4.1 port of
 [fetch-block-construction](https://github.com/maltemosbach/fetch-block-construction), which keeps mujoco-py's
-`env.sim` interface. No MuJoCo binaries, licence key or `LD_LIBRARY_PATH` settings are needed. Clone fbc next to
-this repository (or clone it elsewhere and set `FBC_DIR` to its checkout):
+`env.sim` interface. No MuJoCo binaries, licence key or `LD_LIBRARY_PATH` settings are needed.
+
+The easiest way to install is to use the provided `create_conda_env.sh` script. This creates a conda environment called `mof` (Python 3.11) with all the necessary dependencies, fbc from GitHub (branch `master`) included, and installs this package.
+```
+./create_conda_env.sh
+conda activate mof
+```
+To work on fbc as well, clone it and set `FBC_DIR` to its checkout; fbc is then installed from there in
+editable mode instead:
 ```
 git clone https://github.com/ugadiarov-la-phystech-edu/fbc.git ../fbc
-```
-
-The easiest way to install is to use the provided `create_conda_env.sh` script. This creates a conda environment called `mof` (Python 3.11) with all the necessary dependencies and installs both packages.
-```
 FBC_DIR=../fbc ./create_conda_env.sh
-conda activate mof
 ```
 Without conda, install both packages into a Python 3.11 environment:
 ```
-pip install -e ../fbc
+pip install git+https://github.com/ugadiarov-la-phystech-edu/fbc.git@master
 pip install -e .
 ```
 
