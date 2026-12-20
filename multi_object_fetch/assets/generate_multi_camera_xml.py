@@ -54,10 +54,12 @@ SHAPE_EULER = "0. 1.0 1.571"
 
 
 def generate_multi_camera_xml(num_blocks: int, robot: str, task='vbb', target_size=0.02, object_size=0.025, num_targets=0,
-                              shape_meshes=None):
+                              shape_meshes=None, fixed_blocks=()):
     """shape_meshes (reach only): {shape name: STL path}. Each target/distractor site gets a body "<site>:shapes" with
     one invisible, non-colliding mesh geom "<site>:<shape name>" per shape, scaled by target_size; move the body
     via model.body_pos and show a shape by setting its geom alpha.
+
+    fixed_blocks: ids of blocks without a free joint (welded to the world; move them via model.body_pos).
     """
     if num_blocks <= (6 if not task == 'reach' else 5):
         colors = BASIC_COLORS[:max(num_blocks, num_targets)]
@@ -103,7 +105,10 @@ def generate_multi_camera_xml(num_blocks: int, robot: str, task='vbb', target_si
         else:
             if task == 'vbb':
                 sites.append(site_base.format(**dict(id=i, target_size=target_size, color=colors[i])))
-            block_bodies.append(block_base.format(**dict(id=i, object_size=object_size)))
+            block = block_base.format(**dict(id=i, object_size=object_size))
+            if i in fixed_blocks:
+                block = block.replace(f'<joint name="object{i}:joint" type="free" damping="0.01"></joint>', '')
+            block_bodies.append(block)
             assets.append(asset_base.format(**dict(id=i, color=colors[i])))
 
     if task == 'render':

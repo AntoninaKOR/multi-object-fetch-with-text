@@ -210,9 +210,9 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
             target_size (float): The size of the target object in the environment.
             robot_configuration (str): The variant of the robot to use.
             viewpoint (str): The camera viewpoint to use for rendering.
-            environment (str): High-level motor skill: Reach, Push or Pick.
+            environment (str): High-level motor skill: Reach, Push, Pick, or Stack.
             task (str): Relational color task: Red, Reddest, Odd, OddGroups, Multicolor, or
-                MulticolorShape (Reach only).
+                MulticolorShape (Reach only). Stack uses Onto1, Onto1Fixed, Onto2, Onto2Fixed.
         """
         self.obs_type = obs_type
         self.object_size = object_size
@@ -226,7 +226,7 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         # Multicolor instruction depends on the episode's target color (set in _reset_sim).
         self.instruction = (
             ""
-            if task in ("Multicolor", "MulticolorShape")
+            if task in ("Multicolor", "MulticolorShape") or environment == "Stack"
             else build_instruction(environment, task)
         )
 
@@ -862,3 +862,228 @@ class ManipulateEnv(MultiObjectFetchEnv):
         between = abs(gap - width) < self.GRASP_GAP_TOLERANCE and abs(offset @ axis) < self.GRASP_CENTER_TOLERANCE
         return {"finger_gap": float(gap), "object_width": float(width), "grasp_center_offset": float(offset @ axis),
                 "between_fingers": bool(between), "grasped_geometric": bool(between and within_pads)}
+
+
+class StackEnv(ManipulateEnv):
+    """Put object0 on top of a tower object1, ..., objectN (object1 at the bottom; N = 1 for Onto1, 2 for Onto2).
+
+    The base is the tower's top block, the one the instruction names. Blocks after the tower are loose distractors.
+    Fixed tasks: the whole tower is welded in place. Otherwise every tower block is free and can be pushed or
+    knocked over; that does not end the episode. There is no target location: the goal
+    is the top of the base, wherever the base is. The episode ends (failed) when object0 or a tower block falls
+    off the table.
+    """
+    TOWER_HEIGHTS = {'Onto1': 1, 'Onto1Fixed': 1, 'Onto2': 2, 'Onto2Fixed': 2}
+    ON_TOP_TOLERANCE = 0.01  # object0 sits one block height (2 * object_size) above the base, within this.
+    TOWER_GRIPPER_CLEARANCE = 0.12  # A tower of 2+ blocks starts at least this far (xy) from the gripper.
+
+    @property
+    def tower_height(self):
+        if self.task not in self.TOWER_HEIGHTS:
+            raise ValueError("Invalid task: {}".format(self.task))
+        return self.TOWER_HEIGHTS[self.task]
+
+    @property
+    def NUM_TASK_OBJECTS(self):
+        return 1 + self.tower_height
+
+    @property
+    def tower_names(self):
+        return ['object{}'.format(i) for i in range(1, self.tower_height + 1)]
+
+    @property
+    def base_name(self):
+        return self.tower_names[-1]
+
+    @property
+    def fixed_base(self):
+        """The tower blocks are welded in place."""
+        return self.task.endswith('Fixed')
+
+    def _model_xml(self):
+        fixed_blocks = tuple(range(1, self.tower_height + 1)) if self.fixed_base else ()
+        return generate_multi_camera_xml(self.num_blocks, self.robot, task='pick_place', target_size=self.target_size,
+                                         object_size=self.object_size, fixed_blocks=fixed_blocks)
+
+    def _reset_sim(self):
+        MultiObjectFetchEnv._reset_sim(self)
+
+        color_indices = self.np_random.choice(len(self.colors), size=self.num_blocks, replace=False)
+        self.target_color, self.base_color = int(color_indices[0]), int(color_indices[self.tower_height])
+        for object_name, color_idx in zip(self.object_names, color_indices):
+            self.sim.model.geom_rgba[self.sim.model.geom_name2id(object_name)][:3] = self.colors[color_idx]
+        self.instruction = build_instruction(self.environment, self.task, color_name=self.color_names[self.target_color],
+                                             base_color_name=self.color_names[self.base_color])
+        # No target location to show.
+        self.sim.model.site_rgba[self.sim.model.site_name2id('target0')][3] = 0
+
+        self._place_objects()
+        self._stop_objects()
+        self.base_start_xy = np.squeeze(self.sim.data.get_site_xpos(self.base_name))[:2].copy()
+        return True
+
+    def _place_objects(self):
+        """Scatter object0, the tower's bottom block and the distractors, then stack the tower on its bottom block.
+
+        A tower of two or more blocks reaches the gripper's start height, so its bottom block is kept
+        TOWER_GRIPPER_CLEARANCE (xy) away from the gripper's start; otherwise the first steps sweep it over.
+        """
+        upper = self.tower_names[1:]
+        for _ in range(100):
+            super()._place_objects([name for name in self.object_names if name not in upper])
+            bottom_xy = np.squeeze(self.sim.data.get_site_xpos('object1'))[:2].copy()
+            if not upper or np.linalg.norm(bottom_xy - self.initial_gripper_xpos[:2]) >= self.TOWER_GRIPPER_CLEARANCE:
+                break
+        else:
+            raise ValueError("Failed to place the tower clear of the gripper after 100 attempts.")
+        for level, name in enumerate(upper, start=1):
+            self._set_object_xy(name, bottom_xy, level)
+
+    def _set_object_xy(self, obj_name, xy, level=0):
+        """Put a block at xy, level block heights above the table (0: on the table)."""
+        z = self.height_offset + 2 * self.object_size * level
+        if obj_name in self.tower_names and self.fixed_base:
+            self.sim.model.body_pos[self.sim.model.body_name2id(obj_name)] = [xy[0], xy[1], z]
+        else:
+            object_qpos = self.sim.data.get_joint_qpos(F"{obj_name}:joint")
+            object_qpos[:3] = [xy[0], xy[1], z]
+            self.sim.data.set_joint_qpos(F"{obj_name}:joint", object_qpos)
+        self.sim.forward()
+
+    def _sample_goal(self):
+        """Where object0's center is when it sits squarely on the base."""
+        return np.squeeze(self.sim.data.get_site_xpos(self.base_name)).copy() + [0, 0, 2 * self.object_size]
+
+    def _step_callback(self):
+        super()._step_callback()
+        self.goal = self._sample_goal()  # A free base can move.
+
+    def step(self, action):
+        obs, reward, done, info = super().step(action)
+        # A block the stack needs fell off the table: the task cannot be finished any more.
+        return obs, reward, done or info.get("dropped", False), info
+
+    def _on_top(self, upper_pos, lower_pos):
+        """upper's center is within the half-diagonal (sqrt(2) * object_size) of lower's center horizontally, so
+        anywhere over its top face including the corners, and one block height above it."""
+        offset = upper_pos - lower_pos
+        return (np.linalg.norm(offset[:2]) < np.sqrt(2) * self.object_size
+                and abs(offset[2] - 2 * self.object_size) < self.ON_TOP_TOLERANCE)
+
+    def stack_info(self):
+        """on_base: object0 is on top of the base (see _on_top; it may still be held). Offsets past an edge fit
+            the circle but cannot rest: placed also needs contact and stillness.
+        base_resting: the tower stands: its bottom block rests on the table (welded, or a free block on any face,
+            not lifted) and every block above it is on top of the one below.
+        placed: on_base, base_resting, object0 touches the base, is released (not grasped) and still.
+        dropped: object0 or a tower block fell off the table (center below the table top).
+        """
+        object_pos = np.squeeze(self.sim.data.get_site_xpos('object0')).copy()
+        tower_pos = [np.squeeze(self.sim.data.get_site_xpos(name)).copy() for name in self.tower_names]
+        contacts = self._object0_contacts()
+        grasped = len(contacts & set(self.FINGERS)) == 2 and self._grasp_geometry()["between_fingers"]
+        on_base = self._on_top(object_pos, tower_pos[-1])
+        base_resting = (abs(tower_pos[0][2] - self.height_offset) < self.ON_TOP_TOLERANCE
+                        and all(self._on_top(upper, lower) for lower, upper in zip(tower_pos, tower_pos[1:])))
+        speed = np.linalg.norm(self.sim.data.get_site_xvelp('object0'))
+        table_top = self.height_offset - self.object_size
+        return {"on_base": bool(on_base), "base_resting": bool(base_resting), "grasped": bool(grasped),
+                "placed": bool(on_base and base_resting and self.base_name in contacts and not grasped
+                               and speed < self.PLACED_SPEED),
+                "dropped": bool(min(pos[2] for pos in [object_pos] + tower_pos) < table_top)}
+
+    def success(self):
+        return self.stack_info()["placed"]
+
+    def compute_reward(self, achieved_goal, goal, info):
+        if self.reward_type == 'Sparse':
+            return -np.array(not self.success()).astype(np.float32)
+        if self.reward_type == 'Staged':
+            return self.staged_reward()
+        if self.reward_type == 'ManiSkill':
+            return self.maniskill_reward()
+        # Dense: 1 once placed; until then at most 0.9, so holding object0 on the base is worth less than letting go.
+        if self.success():
+            return 1.0
+        grip_dist = np.linalg.norm(np.squeeze(self.sim.data.get_site_xpos('object0')).copy() - np.squeeze(self.sim.data.get_site_xpos('robot0:grip')).copy())
+        return 0.8 * np.exp(-20 * self.goal_distance()) + 0.1 * np.exp(-10 * grip_dist)
+
+    def staged_reward(self):
+        """Stepped dense reward (reward_type Staged): each stage of the stack sets a floor above the previous one.
+
+        reach object0: 0..0.2 (1 - tanh(5 * gripper distance)); grasped: 0.4; grasped and lifted to at least the
+        stacking height: 0.5, plus up to 0.2 for horizontal alignment over the base (1 - tanh(10 * xy distance)) and,
+        once over the top face, up to 0.1 for lowering onto it (1 - tanh(10 * height above the stacked position));
+        on_base: 0.8 while held, 0.9 once released (so letting go never lowers the reward); placed: 1.
+        """
+        state = self.stack_info()
+        if state["placed"]:
+            return 1.0
+        if state["on_base"]:
+            return 0.8 if state["grasped"] else 0.9
+        object_pos = np.squeeze(self.sim.data.get_site_xpos('object0')).copy()
+        if not state["grasped"]:
+            grip_dist = np.linalg.norm(object_pos - np.squeeze(self.sim.data.get_site_xpos('robot0:grip')).copy())
+            return 0.2 * (1 - np.tanh(5 * grip_dist))
+        reward = 0.4
+        offset = object_pos - np.squeeze(self.sim.data.get_site_xpos(self.base_name)).copy()
+        height = offset[2] - 2 * self.object_size  # Above the stacked position.
+        if height > -self.ON_TOP_TOLERANCE:
+            xy_dist = np.linalg.norm(offset[:2])
+            reward += 0.1 + 0.2 * (1 - np.tanh(10 * xy_dist))
+            if xy_dist < np.sqrt(2) * self.object_size:
+                reward += 0.1 * (1 - np.tanh(10 * max(height, 0.0)))
+        return reward
+
+    FINGER_JOINTS = ('robot0:l_gripper_finger_joint', 'robot0:r_gripper_finger_joint')
+
+    def maniskill_reward(self):
+        """ManiSkill StackCube-v1 normalized dense reward (compute_dense_reward / 8), ported (reward_type ManiSkill).
+
+        Later cases override earlier ones, as in ManiSkill:
+        reach: 2 * (1 - tanh(5 * gripper-to-object0 distance));
+        grasped: 4 + (1 - tanh(5 * object0-to-goal distance)), goal = one block height above the base;
+        on_base: 6 + (ungrasp + static) / 2, ungrasp = finger opening / maximum opening (1 once released),
+            static = 1 - tanh(10 * linear speed + angular speed);
+        placed: 8.
+        Grasped, on_base and placed are this env's definitions (see stack_info), not ManiSkill's thresholds.
+        """
+        state = self.stack_info()
+        if state["placed"]:
+            return 1.0
+        if state["on_base"]:
+            if state["grasped"]:
+                opening = sum(self.sim.data.get_joint_qpos(name) for name in self.FINGER_JOINTS)
+                ungrasp = opening / sum(self.sim.model.jnt_range[self.sim.model.joint_name2id(name)][1]
+                                        for name in self.FINGER_JOINTS)
+            else:
+                ungrasp = 1.0
+            speed = np.linalg.norm(self.sim.data.get_site_xvelp('object0'))
+            angular_speed = np.linalg.norm(self.sim.data.get_site_xvelr('object0'))
+            static = 1 - np.tanh(10 * speed + angular_speed)
+            return (6 + (ungrasp + static) / 2) / 8
+        if state["grasped"]:
+            return (4 + 1 - np.tanh(5 * self.goal_distance())) / 8
+        grip_dist = np.linalg.norm(np.squeeze(self.sim.data.get_site_xpos('object0')).copy()
+                                   - np.squeeze(self.sim.data.get_site_xpos('robot0:grip')).copy())
+        return 2 * (1 - np.tanh(5 * grip_dist)) / 8
+
+    def goal_distance(self):
+        return float(np.linalg.norm(np.squeeze(self.sim.data.get_site_xpos('object0')).copy() - self._sample_goal()))
+
+    def episode_info(self):
+        info = super().episode_info()
+        info["goal_height"] = 2 * self.object_size * self.tower_height  # Always on top of a standing tower.
+        info["goal_needs_lift"] = True
+        info["base_color"] = self.base_color
+        info["fixed_base"] = self.fixed_base
+        info["tower_height"] = self.tower_height
+        return info
+
+    def step_info(self):
+        """ManipulateEnv's flags for object0, with placed meaning placed on the base (see stack_info)."""
+        info = super().step_info()
+        info.update(self.stack_info())
+        base_pos = np.squeeze(self.sim.data.get_site_xpos(self.base_name)).copy()
+        info["base_shift"] = float(np.linalg.norm(base_pos[:2] - self.base_start_xy))
+        return info
