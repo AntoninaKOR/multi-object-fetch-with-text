@@ -308,11 +308,13 @@ def text_episodes():
         for _ in range(15):
             env.reset()
             info = env.episode_info()
+            goal_height = info.pop("goal_height", np.nan)  # from the goal and the settled blocks: physics
             rows.append((env.instruction, _json(info), env.target_color, env.target_shape,
-                         getattr(env, "base_color", -2)))
+                         getattr(env, "base_color", -2), goal_height))
         out[name] = {
             "instruction": np.array([r[0] for r in rows]),
             "episode_info": np.array([r[1] for r in rows]),
+            "phys": {"goal_height": np.array([r[5] for r in rows], dtype=float)},
             "target_color": np.array([r[2] for r in rows]),
             "target_shape": np.array([r[3] for r in rows]),
             "base_color": np.array([r[4] for r in rows]),
@@ -391,6 +393,9 @@ def unstable_step():
     return out
 
 
+PORT_ONLY_KWARGS = ("zero_object_velocities",)  # an option the port adds (see test_port.py)
+
+
 def text_pickling():
     """EzPickle keeps the new constructor arguments (split, held-out pairs, Stack task)."""
     out = {}
@@ -403,8 +408,9 @@ def text_pickling():
         clone = pickle.loads(pickle.dumps(env))
         scenarios.reset(env, 5)
         scenarios.reset(clone, 5)
+        kwargs = {k: v for k, v in clone._ezpickle_kwargs.items() if k not in PORT_ONLY_KWARGS}
         out[name] = {"args": np.array(repr(clone._ezpickle_args[1:])),
-                     "kwargs": np.array(repr(sorted(clone._ezpickle_kwargs.items()))),
+                     "kwargs": np.array(repr(sorted(kwargs.items()))),
                      "same_instruction": np.array(env.instruction == clone.instruction),
                      "instruction": np.array(clone.instruction)}
     return out
@@ -594,9 +600,13 @@ def info_grasp_events():
     return out
 
 
+# Positions, distances and rewards over episodes of 50 to 200 steps with contacts; speeds
+# (and the ManiSkill reward, which has 1 - tanh(10 * speed) in it) vary more.
+INFO_ATOL = 5e-3
+INFO_SPEED_ATOL = 0.03          # m/s
+INFO_SPEED_KEYS = ("object_speed", "maniskill_reward")
 # The flags are thresholds on contacts and distances: near a threshold a tiny physics
 # difference flips one step. On the port they must agree on this fraction of the steps.
-INFO_ATOL = 2e-3
 INFO_AGREEMENT = 0.95
 
 
@@ -614,7 +624,8 @@ def compare_info(actual, golden, policy):
         if a.shape != g.shape:
             results.append(KeyResult(key, Tol(), False, np.inf, np.inf, f"shape {a.shape} != {g.shape}"))
         elif g.dtype.kind == "f":
-            results.append(goldens.compare_key(key, a, g, Tol(atol=INFO_ATOL)))
+            speed = key.rsplit(goldens.SEP, 1)[-1] in INFO_SPEED_KEYS
+            results.append(goldens.compare_key(key, a, g, Tol(atol=INFO_SPEED_ATOL if speed else INFO_ATOL)))
         else:
             agree = float(np.mean(a == g)) if g.size else 1.0
             ok = agree >= INFO_AGREEMENT

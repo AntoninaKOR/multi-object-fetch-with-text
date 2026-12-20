@@ -20,7 +20,9 @@ PORT_POLICIES = {
     # Mesh processing (float32 vertices) moves mesh-derived sizes by up to 1.9e-7, and
     # the model's bounding statistics with them.
     "model": Policy(Tol(atol=1e-9, rtol=1e-9), overrides=(
-        ("mesh_geom_size", Tol(atol=5e-7)), ("vis/stat/*", Tol(atol=2e-8, rtol=1e-9)))),
+        ("mesh_geom_size", Tol(atol=5e-7)), ("vis/stat/*", Tol(atol=2e-8, rtol=1e-9)),
+        # inertia frames of the MulticolorShape meshes (static bodies): 1.8e-7 apart
+        ("fields/body_iquat", Tol(atol=1e-6)))),
     "kinematics": Policy(Tol(atol=1e-9, rtol=1e-7)),
     "init": Policy(Tol(atol=1e-6), overrides=_EXACT_KEYS + _SOLVER),
     "step": Policy(Tol(atol=1e-6), overrides=(("*qacc", Tol(atol=1e-3)), ("*qvel", Tol(atol=2e-6)))),
@@ -54,6 +56,19 @@ KNOWN_PORT_DIFFERENCES = {
                            "differs: this run is ill-conditioned, since under mujoco-py 2.1 "
                            "itself moving the block by 1e-7 m at reset flips the final "
                            "success the same way",
+    # The dev branch's tasks. Numbers measured in exact physics.
+    "init_stack_onto1fixed_n2": "the welded tower blocks get no initial position, so the free blocks "
+                                "start as a stack: object2 drops 3 cm onto object0, object3 is created "
+                                "inside object2. The impact amplifies the arm's 1e-7 differences: the top "
+                                "block settles 6.6e-5 m from 2.1's [1e-6], qvel differs by 9.5e-4 [5e-5]",
+    "init_stack_onto2fixed_n4": "the same stacked start with 5 free blocks: the top block settles 8.1e-4 m "
+                                "from 2.1's [1e-6], qvel differs by 2.0e-2 [5e-5], height_offset by "
+                                "2.0e-5 m [1e-6]",
+    "task_push_multicolor_n2_s1": "a fingertip grazes the block, the push leaves 2.1's trajectory, and the "
+                                  "block ends 0.65 m from 2.1's final position [5e-3]",
+    "info_push_multicolor_n1_s1": "from step 31, when a fingertip grazes the block, the push leaves 2.1's "
+                                  "trajectory; it ends pushing the block off the table (88 m below, there "
+                                  "is no floor)",
 }
 
 # Further differences per physics mode (FBC_PHYSICS); "exact" has none.

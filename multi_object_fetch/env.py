@@ -6,9 +6,9 @@ import numpy as np
 from fbc.envs.robotics.fetch.construction import FetchBlockConstructionEnv
 from fbc.envs.robotics import fetch_env
 from gym import utils as gym_utils
-from typing import Dict, Any
+from typing import Dict, Any, Optional, Sequence, Tuple
 from multi_object_fetch.assets.generate_multi_camera_xml import generate_multi_camera_xml
-from fbc.envs.robotics.mujoco_compat import TextureModder
+from fbc.envs.robotics.mujoco_compat import MujocoException, TextureModder, const
 from colormath.color_objects import sRGBColor, LabColor
 from colormath.color_conversions import convert_color
 import functools
@@ -17,6 +17,36 @@ import shutil
 import tempfile
 from pathlib import Path
 from importlib.resources import files
+from multi_object_fetch.language.instructions import (
+    COLOR_NAMES, MESH_SHAPE_NAMES, MULTICOLORSHAPE_HELDOUT, MULTISHAPE_NAMES, SHAPE_NAMES, build_instruction,
+)
+
+MESH_DIR = Path(__file__).resolve().parent / "assets" / "meshes"
+# Model geom/site group that the default render options hide (groups 0-2 are shown).
+HIDDEN_GROUP = 3
+
+
+def quat_mul(a, b) -> np.ndarray:
+    """Hamilton product of (w, x, y, z) quaternions."""
+    aw, ax, ay, az = a
+    bw, bx, by, bz = b
+    return np.array([aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by,
+                     aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw])
+
+
+def axis_quat(axis: int, angle: float) -> np.ndarray:
+    q = np.zeros(4)
+    q[0], q[1 + axis] = np.cos(angle / 2), np.sin(angle / 2)
+    return q
+
+
+def mesh_radius(path: Path) -> float:
+    """Distance from the origin to the farthest vertex of a binary STL."""
+    data = path.read_bytes()
+    num_triangles = int(np.frombuffer(data, dtype="<u4", count=1, offset=80)[0])
+    record = np.dtype([("normal", "<f4", 3), ("vertices", "<f4", (3, 3)), ("attr", "<u2")])
+    triangles = np.frombuffer(data, dtype=record, count=num_triangles, offset=84)
+    return float(np.linalg.norm(triangles["vertices"].reshape(-1, 3), axis=1).max())
 
 
 @functools.lru_cache(maxsize=None)
@@ -83,6 +113,20 @@ class ColorsMixin(ABC):
                          (216, 191, 216),
                          (255, 0, 255),
                          (30, 144, 255)]) / 255
+
+    @property
+    def color_names(self) -> Tuple[str, ...]:
+        """English names aligned with ``colors`` indices (see COLOR_NAMES)."""
+        return COLOR_NAMES
+
+    @property
+    def shape_names(self) -> Tuple[str, ...]:
+        """English names aligned with ``shape_geoms`` indices (see SHAPE_NAMES)."""
+        return SHAPE_NAMES
+
+    @property
+    def shape_geoms(self) -> Tuple[int, ...]:
+        return (const.GEOM_SPHERE, const.GEOM_BOX)
 
     @staticmethod
     def delta_e_cie2000(lab1, lab2, kL=1, kC=1, kH=1):
@@ -156,7 +200,8 @@ class ColorsMixin(ABC):
 class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, ABC):
     def __init__(self, initial_qpos: Dict[str, Any], obs_type: str = "dictstate", object_size: float = 0.045,
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
-                 randomize_background_color: bool = False, randomize_table_color: bool = False) -> None:
+                 randomize_background_color: bool = False, randomize_table_color: bool = False,
+                 environment: str = "Reach", task: str = "Red") -> None:
         """Initializes a new multi-object Fetch environment.
 
         Args:
@@ -165,6 +210,9 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
             target_size (float): The size of the target object in the environment.
             robot_configuration (str): The variant of the robot to use.
             viewpoint (str): The camera viewpoint to use for rendering.
+            environment (str): High-level motor skill: Reach, Push or Pick.
+            task (str): Relational color task: Red, Reddest, Odd, OddGroups, Multicolor, or
+                MulticolorShape (Reach only).
         """
         self.obs_type = obs_type
         self.object_size = object_size
@@ -173,6 +221,14 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         self.viewpoint = viewpoint
         self.randomize_background_color = randomize_background_color
         self.randomize_table_color = randomize_table_color
+        self.environment = environment
+        self.task = task
+        # Multicolor instruction depends on the episode's target color (set in _reset_sim).
+        self.instruction = (
+            ""
+            if task in ("Multicolor", "MulticolorShape")
+            else build_instruction(environment, task)
+        )
 
     def _init_fetch_env(self, scene_xml: str, **kwargs) -> None:
         """Runs FetchEnv.__init__ on ``scene_xml``. The scene includes the Fetch assets by relative
@@ -214,17 +270,54 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
             # original image is upside-down, so flip it
             return self.sim.render(size[0], size[1], camera_name=self.viewpoint)[::-1, :, :].copy()
 
+    SUCCESS_THRESHOLD = 0.05
+
     @abstractmethod
-    def success(self) -> bool:
+    def goal_distance(self) -> float:
+        """Distance that defines success: gripper to target (Reach) or object0 to target (Push, Pick)."""
         pass
 
+    def success(self) -> bool:
+        return self.goal_distance() < self.SUCCESS_THRESHOLD
+
+    def episode_info(self) -> Dict[str, Any]:
+        """Values that are constant within an episode (see docs/metrics.md)."""
+        return {"num_distractors": self.num_distractors, "target_color": self.target_color,
+                "target_shape": self.target_shape}
+
+    def step_info(self) -> Dict[str, Any]:
+        """Per-step physical quantities used by the evaluation metrics (see docs/metrics.md)."""
+        return {"dist": float(self.goal_distance())}
+
+    def reset(self):
+        obs = super().reset()
+        # Move the target0 site to the new goal; otherwise only render() does it, and success() reads the site.
+        self._render_callback()
+        return obs
+
     def step(self, action):
-        obs, reward, done, info = super().step(action)
+        try:
+            obs, reward, done, info = super().step(action)
+        except MujocoException:
+            # Random / large actions can blow up contacts; end the episode cleanly.
+            # Per-step quantities are omitted: after the reset they no longer describe the episode.
+            self.sim.set_state(self.initial_state)
+            self.sim.forward()
+            obs = self._get_obs()
+            info = {"success": False, "unstable": True, **self.episode_info()}
+            return obs, 0.0, True, info
         info["success"] = self.success()
+        info["unstable"] = False
+        info.update(self.episode_info())
+        info.update(self.step_info())
         return obs, reward, done, info
 
     def _reset_sim(self):
         self.sim.set_state(self.initial_state)
+        # Index into COLOR_NAMES of the instructed color; -1 for tasks without a named color.
+        self.target_color = -1
+        # Index into MULTISHAPE_NAMES of the instructed shape; -1 for tasks without a named shape.
+        self.target_shape = -1
 
         if self.randomize_table_color:
             table_color = np.random.uniform(0, 1, size=3)
@@ -237,28 +330,70 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
 
 
 class ReachEnv(MultiObjectFetchEnv):
+    # MulticolorShape: random twist of each mesh shape away from facing the frontview camera, for variety.
+    # Up to MESH_MAX_ROLL in the outline's plane, up to MESH_MAX_TILT out of it (the outline keeps >= cos(tilt)
+    # of its width, so it stays readable). Rotations are about the shape's center: bounding spheres do not change.
+    MESH_MAX_ROLL = np.radians(30)
+    MESH_MAX_TILT = np.radians(20)
+    # Cubes get any turn about the vertical (+-45 degrees covers all, a cube repeats every 90) and the same tilt.
+    CUBE_MAX_YAW = np.radians(45)
+    CUBE_MAX_TILT = MESH_MAX_TILT
 
     def __init__(self, initial_qpos: Dict[str, Any], obs_type: str = "dictstate", object_size: float = 0.045,
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
                  num_distractors: int = 1, reward_type: str = "Dense", task: str = "Red", width: int = 512,
-                 height: int = 512) -> None:
-        super().__init__(initial_qpos, obs_type, object_size, target_size, robot_configuration, viewpoint)
+                 height: int = 512, environment: str = "Reach", split: Optional[str] = None,
+                 heldout_pairs: Optional[Sequence[Tuple[str, str]]] = None) -> None:
+        """split (MulticolorShape only): None uses every (color, shape) pair; "train" never shows a held-out pair,
+        on any object; "val" always instructs a held-out pair (distractors may use any pair). heldout_pairs:
+        (color name, shape name) pairs to hold out, MULTICOLORSHAPE_HELDOUT by default."""
+        super().__init__(
+            initial_qpos, obs_type, object_size, target_size, robot_configuration, viewpoint,
+            environment=environment, task=task,
+        )
         self.num_distractors = num_distractors
-        self.task = task
+        if split not in (None, 'train', 'val'):
+            raise ValueError(f"Invalid split: {split}")
+        if split is not None and task != 'MulticolorShape':
+            raise ValueError("split is only supported by MulticolorShape")
+        self.split = split
+        heldout = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(s))
+                   for c, s in (MULTICOLORSHAPE_HELDOUT if heldout_pairs is None else heldout_pairs)}
+        pairs = [(c, s) for c in range(len(COLOR_NAMES)) for s in range(len(MULTISHAPE_NAMES))]
+        # (color index, MULTISHAPE_NAMES index) pairs the target / any object may use.
+        self.target_pairs = [p for p in pairs if (p in heldout) == (split == 'val')] if split else pairs
+        self.object_pairs = [p for p in pairs if p not in heldout] if split == 'train' else pairs
+        self.heldout_pairs = sorted(heldout)
         self.width = width
         self.height = height
 
+        # MulticolorShape: Language Table shapes as mesh geoms next to the sites (see generate_multi_camera_xml).
+        shape_meshes = ({shape: MESH_DIR / f"{shape}.stl" for shape in MESH_SHAPE_NAMES}
+                        if task == 'MulticolorShape' else None)
+        # Bounding-sphere radius of each mesh shape, in target sizes.
+        self.mesh_radii = {shape: mesh_radius(path) for shape, path in (shape_meshes or {}).items()}
+        # Site name -> mesh shape name shown at it this episode (set in _reset_sim).
+        self.mesh_shapes = {}
+
         self._init_fetch_env(
-            generate_multi_camera_xml(num_distractors, self.robot, task='reach', target_size=target_size),
+            generate_multi_camera_xml(num_distractors, self.robot, task='reach', target_size=target_size,
+                                      shape_meshes=shape_meshes),
             has_object=False, block_gripper=True, n_substeps=20,
             gripper_extra_height=0.2, target_in_the_air=False, target_offset=0, obj_range=0, target_range=0,
             distance_threshold=target_size + 0.015, initial_qpos=initial_qpos, reward_type=reward_type,
             obs_type=obs_type, render_size=0)
 
         gym_utils.EzPickle.__init__(self, initial_qpos, obs_type, object_size, target_size, robot_configuration,
-                                    viewpoint, num_distractors, reward_type, task, width, height)
+                                    viewpoint, num_distractors, reward_type, task, width, height, environment,
+                                    split, heldout_pairs)
 
-
+    def site_radius(self, name):
+        """Bounding-sphere radius of a target/distractor site: a cube's corners reach sqrt(3) half-sizes out."""
+        if name in self.mesh_shapes:
+            return self.target_size * self.mesh_radii[self.mesh_shapes[name]]
+        site_id = self.sim.model.site_name2id(name)
+        size = self.sim.model.site_size[site_id][0]
+        return size * np.sqrt(3) if self.sim.model.site_type[site_id] == const.GEOM_BOX else size
 
     def sample_pos(self, object_size):
         pos = self.initial_gripper_xpos[:3] + self.np_random.uniform(-0.15, 0.15, size=3)
@@ -272,6 +407,13 @@ class ReachEnv(MultiObjectFetchEnv):
         super()._env_setup(initial_qpos)
         self.height_offset = self.sim.data.get_body_xpos('table0')[2]
         self.table_size = self.sim.model.geom_size[self.sim.model.geom_name2id('table0')]
+        if self.task == 'MulticolorShape':
+            # Untwisted orientation of the mesh shapes (facing the frontview camera), the same for every site.
+            self.mesh_base_quat = self.sim.model.body_quat[self.sim.model.body_name2id('target0:shapes')].copy()
+            # Cubes are twisted through site_quat at every reset. The compiler marks sites that share their body's
+            # orientation, and MuJoCo then takes the body's and ignores site_quat: unmark the sites.
+            for name in ['target0'] + [f'distractor{i}' for i in range(self.num_distractors)]:
+                self.sim.model.site_sameframe[self.sim.model.site_name2id(name)] = const.SAMEFRAME_NONE
 
     def _reset_sim(self):
         super()._reset_sim()
@@ -318,24 +460,106 @@ class ReachEnv(MultiObjectFetchEnv):
            for i in range(self.num_distractors):
                self.sim.model.site_rgba[self.sim.model.site_name2id(f'distractor{i}')][:3] = distractor_colors[i]
 
+        elif self.task == 'Multicolor':
+            assert len(self.color_names) == len(self.colors)
+            num_colors = 1 + self.num_distractors
+            color_indices = self.np_random.choice(
+                len(self.colors), size=num_colors, replace=False
+            )
+            target_idx = int(color_indices[0])
+            self.target_color = target_idx
+            self.sim.model.site_rgba[self.sim.model.site_name2id('target0')][:3] = self.colors[target_idx]
+            self.instruction = build_instruction(
+                self.environment, self.task, color_name=self.color_names[target_idx]
+            )
+            for i in range(self.num_distractors):
+                distractor_idx = int(color_indices[i + 1])
+                self.sim.model.site_rgba[self.sim.model.site_name2id(f'distractor{i}')][:3] = (
+                    self.colors[distractor_idx]
+                )
+
+        elif self.task == 'MulticolorShape':
+            assert len(self.color_names) == len(self.colors) and len(SHAPE_NAMES) == len(self.shape_geoms)
+
+            def pick(candidates, why):
+                if not candidates:
+                    raise ValueError(f"No (color, shape) pair left for {why} (split={self.split}); "
+                                     "hold out fewer pairs")
+                return candidates[int(self.np_random.choice(len(candidates)))]
+
+            # Pairs come from self.target_pairs / self.object_pairs (see split in __init__).
+            color, shape = pick(self.target_pairs, "the target")
+            objects = [(color, shape)]
+            if self.num_distractors > 0:
+                # The target's color with another shape, so color alone is not enough.
+                objects.append(pick([(c, s) for c, s in self.object_pairs if c == color and s != shape],
+                                    "a same-color distractor"))
+            if self.num_distractors > 1:
+                # The target's shape with another color, so shape alone is not enough.
+                objects.append(pick([(c, s) for c, s in self.object_pairs if s == shape and c != color],
+                                    "a same-shape distractor"))
+            # The rest get unused (color, shape) pairs, so the instruction always names exactly one object.
+            unused = [p for p in self.object_pairs if p not in objects]
+            if len(unused) < 1 + self.num_distractors - len(objects):
+                raise ValueError(f"Not enough (color, shape) pairs for the distractors (split={self.split})")
+            for k in self.np_random.choice(len(unused), size=1 + self.num_distractors - len(objects), replace=False):
+                objects.append(unused[int(k)])
+
+            self.target_color, self.target_shape = color, shape
+            self.instruction = build_instruction(
+                self.environment, self.task, color_name=self.color_names[color], shape_name=MULTISHAPE_NAMES[shape]
+            )
+            # Primitive shapes are drawn by the site; mesh shapes by the site's mesh geom, with the site hidden.
+            self.mesh_shapes = {}
+            site_names = ['target0'] + [f'distractor{i}' for i in range(self.num_distractors)]
+            for name, (c, s) in zip(site_names, objects):
+                site_id = self.sim.model.site_name2id(name)
+                is_mesh = s >= len(SHAPE_NAMES)
+                self.sim.model.site_rgba[site_id] = (*self.colors[c], 0 if is_mesh else 1)
+                self.sim.model.site_group[site_id] = HIDDEN_GROUP if is_mesh else 0
+                if not is_mesh:
+                    self.sim.model.site_type[site_id] = self.shape_geoms[s]
+                else:
+                    self.mesh_shapes[name] = MULTISHAPE_NAMES[s]
+                for mesh_shape in MESH_SHAPE_NAMES:
+                    geom_id = self.sim.model.geom_name2id(f'{name}:{mesh_shape}')
+                    shown = mesh_shape == self.mesh_shapes.get(name)
+                    self.sim.model.geom_rgba[geom_id] = (*self.colors[c], 1 if shown else 0)
+                    self.sim.model.geom_group[geom_id] = 0 if shown else HIDDEN_GROUP
+                # Twist in the shape's frame (z: outline normal, toward the camera): tilt about x and y, roll about z.
+                tilt_x, tilt_y = self.np_random.uniform(-self.MESH_MAX_TILT, self.MESH_MAX_TILT, size=2)
+                roll = self.np_random.uniform(-self.MESH_MAX_ROLL, self.MESH_MAX_ROLL)
+                twist = quat_mul(quat_mul(axis_quat(0, tilt_x), axis_quat(1, tilt_y)), axis_quat(2, roll))
+                self.sim.model.body_quat[self.sim.model.body_name2id(f'{name}:shapes')] = quat_mul(
+                    self.mesh_base_quat, twist)
+                # Cube twist in the world frame (z up): yaw, then tilt about x and y; other sites stay untwisted.
+                yaw = self.np_random.uniform(-self.CUBE_MAX_YAW, self.CUBE_MAX_YAW)
+                cube_tilt_x, cube_tilt_y = self.np_random.uniform(-self.CUBE_MAX_TILT, self.CUBE_MAX_TILT, size=2)
+                cube_twist = quat_mul(quat_mul(axis_quat(2, yaw), axis_quat(0, cube_tilt_x)), axis_quat(1, cube_tilt_y))
+                is_cube = not is_mesh and self.shape_geoms[s] == const.GEOM_BOX
+                self.sim.model.site_quat[site_id] = cube_twist if is_cube else (1, 0, 0, 0)
+
         else:
             raise ValueError("Invalid task: {}".format(self.task))
 
         # Randomize start position of distractors.
         sites_offset = (self.sim.data.site_xpos - self.sim.model.site_pos).copy()
         ball_positions = [self.goal]
+        radii = [self.site_radius('target0')]
         for i in range(self.num_distractors):
+            radius = self.site_radius(f'distractor{i}')
             pos_not_valid = True
             while pos_not_valid:
                 distractor_xpos = self.sample_pos(self.target_size)
 
                 pos_not_valid = False
-                for position in ball_positions:
-                    pos_not_valid = np.linalg.norm(distractor_xpos - position) < 2 * self.target_size
+                for position, other_radius in zip(ball_positions, radii):
+                    pos_not_valid = np.linalg.norm(distractor_xpos - position) < radius + other_radius
                     if pos_not_valid:
                         break
 
             ball_positions.append(distractor_xpos)
+            radii.append(radius)
 
             site_id = self.sim.model.site_name2id(f'distractor{i}')
             self.sim.model.site_pos[site_id] = distractor_xpos - sites_offset[0]
@@ -343,11 +567,22 @@ class ReachEnv(MultiObjectFetchEnv):
         self.sim.forward()
         return True
 
+    def _render_callback(self):
+        super()._render_callback()
+        if self.task == 'MulticolorShape':
+            # Mesh shapes follow their sites (both are placed relative to floor0).
+            for name in ['target0'] + [f'distractor{i}' for i in range(self.num_distractors)]:
+                body_id = self.sim.model.body_name2id(f'{name}:shapes')
+                self.sim.model.body_pos[body_id] = self.sim.model.site_pos[self.sim.model.site_name2id(name)]
+            self.sim.forward()
+
     def reset(self):
         self.goal = self._sample_goal().copy()
         did_reset_sim = False
         while not did_reset_sim:
             did_reset_sim = self._reset_sim()
+        # Move the target0 site to the new goal; otherwise only render() does it, and success() reads the site.
+        self._render_callback()
         obs = self._get_obs()
         return obs
 
@@ -359,42 +594,53 @@ class ReachEnv(MultiObjectFetchEnv):
             goal_dist = np.linalg.norm(grip_pos.copy() - self.sim.data.get_site_xpos(f'target0').copy())
             return np.exp(-20 * goal_dist)
 
-    def success(self):
+    def goal_distance(self):
         grip_pos = self.sim.data.get_site_xpos('robot0:grip')
-        d = np.linalg.norm(grip_pos.copy() - self.sim.data.get_site_xpos(f'target0').copy())
-        return d < 0.05
+        return np.linalg.norm(grip_pos.copy() - self.sim.data.get_site_xpos(f'target0').copy())
 
 
 class ManipulateEnv(MultiObjectFetchEnv):
+    # Subtask definitions for the evaluation metrics (see docs/metrics.md).
+    FINGERS = ('robot0:l_gripper_finger_link', 'robot0:r_gripper_finger_link')
+    LIFT_THRESHOLD = 0.01  # Touching nothing but the fingers and this far above its resting height.
+    NEEDS_LIFT_HEIGHT = 0.05  # Goals at least this high cannot be reached by pushing (= SUCCESS_THRESHOLD).
+    GRASP_GAP_TOLERANCE = 0.005  # Finger gap may differ this much from the object width (soft contacts).
+    GRASP_CENTER_TOLERANCE = 0.01  # Object center this close to the midpoint between the fingers.
+    PLACED_SPEED = 0.01  # A placed object moves slower than this (m/s).
+    NUM_TASK_OBJECTS = 1  # Blocks the task needs (object0, ...); the distractors come after them.
+
     def __init__(self, initial_qpos: Dict[str, Any], obs_type: str = "dictstate", object_size: float = 0.045,
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
                  num_distractors: int = 1, reward_type: str = "Dense", task: str = "Red", width: int = 512,
                  height: int = 512, target_in_the_air=True, block_gripper=False,
-                 zero_object_velocities: bool = True) -> None:
+                 environment: str = "Pick", zero_object_velocities: bool = True) -> None:
         """``zero_object_velocities``: start the blocks at rest after each reset. The state every reset
         restores is the one after the blocks, created inside each other, were pushed apart for 10 steps,
         and the original environments (mujoco-py 2.1) kept its block velocities, up to 1.4 m/s with
         four distractors. False reproduces that."""
-        super().__init__(initial_qpos, obs_type, object_size, target_size, robot_configuration, viewpoint)
+        super().__init__(
+            initial_qpos, obs_type, object_size, target_size, robot_configuration, viewpoint,
+            environment=environment, task=task,
+        )
         self.zero_object_velocities = zero_object_velocities
         self.num_distractors = num_distractors
-        self.num_blocks = num_distractors + 1
+        self.num_blocks = num_distractors + self.NUM_TASK_OBJECTS
         self.object_names = ['object{}'.format(i) for i in range(self.num_blocks)]
-        self.task = task
         self.width = width
         self.height = height
 
-    
         self._init_fetch_env(
-            generate_multi_camera_xml(self.num_blocks, self.robot, task='pick_place', target_size=target_size,
-                                      object_size=object_size),
-            has_object=True, block_gripper=block_gripper, n_substeps=20,
+            self._model_xml(), has_object=True, block_gripper=block_gripper, n_substeps=20,
             gripper_extra_height=0.2, target_in_the_air=target_in_the_air, target_offset=0.0,
             obj_range=0.15, target_range=0.15, distance_threshold=self.target_size + self.object_size,
             initial_qpos=initial_qpos, reward_type=reward_type, obs_type=obs_type, render_size=0)
         gym_utils.EzPickle.__init__(self, initial_qpos, obs_type, object_size, target_size, robot_configuration,
                                     viewpoint, num_distractors, reward_type, task, width, height, target_in_the_air,
-                                    block_gripper, zero_object_velocities=zero_object_velocities)
+                                    block_gripper, environment, zero_object_velocities=zero_object_velocities)
+
+    def _model_xml(self):
+        return generate_multi_camera_xml(self.num_blocks, self.robot, task='pick_place', target_size=self.target_size,
+                                         object_size=self.object_size)
 
     def _reset_sim(self):
         super()._reset_sim()
@@ -444,16 +690,49 @@ class ManipulateEnv(MultiObjectFetchEnv):
            for i, object_name in enumerate(self.object_names[1:]):
                self.sim.model.geom_rgba[self.sim.model.geom_name2id(object_name)][:3] = distractor_colors[i]
 
+        elif self.task == 'Multicolor':
+            assert len(self.color_names) == len(self.colors)
+            color_indices = self.np_random.choice(
+                len(self.colors), size=self.num_blocks, replace=False
+            )
+            target_idx = int(color_indices[0])
+            self.target_color = target_idx
+            self.sim.model.geom_rgba[self.sim.model.geom_name2id(self.object_names[0])][:3] = (
+                self.colors[target_idx]
+            )
+            self.instruction = build_instruction(
+                self.environment, self.task, color_name=self.color_names[target_idx]
+            )
+            for i, object_name in enumerate(self.object_names[1:]):
+                distractor_idx = int(color_indices[i + 1])
+                self.sim.model.geom_rgba[self.sim.model.geom_name2id(object_name)][:3] = (
+                    self.colors[distractor_idx]
+                )
+
         else:
             raise ValueError("Invalid task: {}".format(self.task))
 
-        # Randomize start position of objects.
+        self._place_objects()
+        self._stop_objects()
+        return True
+
+    def _stop_objects(self):
+        """With zero_object_velocities, the blocks with a free joint (welded ones have none) start at rest."""
+        if self.zero_object_velocities:
+            for obj_name in self.object_names:
+                if f"{obj_name}:joint" in self.sim.model.joint_names:
+                    self.sim.data.set_joint_qvel(f"{obj_name}:joint", np.zeros(6))
+            self.sim.forward()
+
+    def _place_objects(self, object_names=None):
+        """Randomize start position of objects (default: all blocks), at least a block diagonal apart."""
+        object_names = self.object_names if object_names is None else object_names
         prev_obj_xpos = []
 
         valid_configuration = False
         failed_attempts = 0
         while not valid_configuration:
-            for obj_name in self.object_names:
+            for obj_name in object_names:
                 for block_attempt in range(0, 100):
                     object_xypos = self.initial_gripper_xpos[:2] + self.np_random.uniform(-self.obj_range, self.obj_range, size=2)
                     if np.all([np.linalg.norm(object_xypos - other_xpos) >= 2 * np.sqrt(2) * self.object_size for other_xpos in prev_obj_xpos]):
@@ -468,22 +747,20 @@ class ManipulateEnv(MultiObjectFetchEnv):
                 else:
                     # If a valid configuration has been found for the last object.
                     failed_attempts = 0
-                    if len(prev_obj_xpos) == len(self.object_names) - 1:
+                    if len(prev_obj_xpos) == len(object_names) - 1:
                         valid_configuration = True
 
                 prev_obj_xpos.append(object_xypos)
+                self._set_object_xy(obj_name, object_xypos)
 
-                object_qpos = self.sim.data.get_joint_qpos(F"{obj_name}:joint")
-                assert object_qpos.shape == (7,)
-                object_qpos[:2] = object_xypos
-                object_qpos[2] = self.height_offset
-                self.sim.data.set_joint_qpos(F"{obj_name}:joint", object_qpos)
-                self.sim.forward()
-        if self.zero_object_velocities:
-            for obj_name in self.object_names:
-                self.sim.data.set_joint_qvel(F"{obj_name}:joint", np.zeros(6))
-            self.sim.forward()
-        return True
+    def _set_object_xy(self, obj_name, xy):
+        """Put a block on the table at xy."""
+        object_qpos = self.sim.data.get_joint_qpos(F"{obj_name}:joint")
+        assert object_qpos.shape == (7,)
+        object_qpos[:2] = xy
+        object_qpos[2] = self.height_offset
+        self.sim.data.set_joint_qpos(F"{obj_name}:joint", object_qpos)
+        self.sim.forward()
 
     def _sample_goal(self):
         goal = self.sim.data.get_joint_qpos(F"{self.object_names[0]}:joint")[:3]
@@ -504,6 +781,84 @@ class ManipulateEnv(MultiObjectFetchEnv):
             goal_dist = np.linalg.norm(np.squeeze(self.sim.data.get_site_xpos('object0')).copy() - np.squeeze(self.sim.data.get_site_xpos('target0')).copy())
             return 0.9 * np.exp(-20 * goal_dist) + 0.1 * np.exp(-10 * grip_dist)
 
-    def success(self):
-        d = np.linalg.norm(np.squeeze(self.sim.data.get_site_xpos(f'target0').copy()) - np.squeeze(self.sim.data.get_site_xpos('object0'))).copy()
-        return d < 0.05
+    def goal_distance(self):
+        return np.linalg.norm(np.squeeze(self.sim.data.get_site_xpos(f'target0').copy()) - np.squeeze(self.sim.data.get_site_xpos('object0'))).copy()
+
+    def episode_info(self):
+        info = super().episode_info()
+        # Height of the goal above a block resting on the table (resting blocks sit within 1 mm of height_offset).
+        info["goal_height"] = float(self.goal[2] - self.height_offset)
+        info["goal_needs_lift"] = info["goal_height"] >= self.NEEDS_LIFT_HEIGHT
+        return info
+
+    def step_info(self):
+        """Per-step subtask flags for object0.
+
+        grasped: both fingers are in contact with object0 (MuJoCo contacts) and object0 is between
+            them: the finger gap equals its width along the closing axis and its center lies on
+            the line between the fingers. Two fingers pressed on one face (pushing) do not count.
+        grasped_geometric: stricter cross-check from geometry only: the gap and center conditions,
+            and the center also lies within the finger pads' extent (rejects edge pinches).
+        lifted: object0 is above its resting height and touches nothing except the fingers (no
+            table, no other block): carried, but also falling or knocked into the air.
+        held: grasped and lifted.
+        placed: success and, for a goal that needs lifting, held at the goal; otherwise
+            released (not grasped), resting on the table and still.
+        """
+        info = super().step_info()
+        object_pos = np.squeeze(self.sim.data.get_site_xpos('object0')).copy()
+        grip_pos = np.squeeze(self.sim.data.get_site_xpos('robot0:grip')).copy()
+        info["object_lift"] = float(object_pos[2] - self.height_offset)
+        info["grip_object_dist"] = float(np.linalg.norm(grip_pos - object_pos))
+        info["object_speed"] = float(np.linalg.norm(self.sim.data.get_site_xvelp('object0')))
+
+        contacts = self._object0_contacts()
+        fingers = contacts & set(self.FINGERS)
+        others = contacts - set(self.FINGERS)
+        info["object_contacts"] = sorted(str(name) for name in contacts)
+        geometry = self._grasp_geometry()
+        info.update(geometry)
+        info["grasped"] = len(fingers) == 2 and geometry["between_fingers"]
+        info["lifted"] = not others and info["object_lift"] > self.LIFT_THRESHOLD
+        info["held"] = info["grasped"] and info["lifted"]
+        if self.episode_info()["goal_needs_lift"]:
+            info["placed"] = info["dist"] < self.SUCCESS_THRESHOLD and info["held"]
+        else:
+            info["placed"] = (info["dist"] < self.SUCCESS_THRESHOLD and not info["grasped"]
+                              and "table0" in others and info["object_speed"] < self.PLACED_SPEED)
+        return info
+
+    def _object0_contacts(self):
+        """Names of the geoms in contact with object0 (None for unnamed geoms)."""
+        model, data = self.sim.model, self.sim.data
+        obj = model.geom_name2id('object0')
+        names = set()
+        for i in range(data.ncon):
+            contact = data.contact[i]
+            if contact.geom1 == obj:
+                names.add(model.geom_id2name(contact.geom2))
+            elif contact.geom2 == obj:
+                names.add(model.geom_id2name(contact.geom1))
+        return names
+
+    @staticmethod
+    def _half_extent(size, xmat, axis):
+        """Half-extent of a box geom along a world axis (accounts for the box's rotation)."""
+        return float(np.sum(size * np.abs(xmat.reshape(3, 3).T @ axis)))
+
+    def _grasp_geometry(self):
+        model, data = self.sim.model, self.sim.data
+        left, right = (model.geom_name2id(name) for name in self.FINGERS)
+        obj = model.geom_name2id('object0')
+        p_left, p_right = data.geom_xpos[left].copy(), data.geom_xpos[right].copy()
+        axis = (p_left - p_right) / np.linalg.norm(p_left - p_right)  # Closing axis.
+        gap = (np.linalg.norm(p_left - p_right) - self._half_extent(model.geom_size[left], data.geom_xmat[left], axis)
+               - self._half_extent(model.geom_size[right], data.geom_xmat[right], axis))
+        width = 2 * self._half_extent(model.geom_size[obj], data.geom_xmat[obj], axis)
+        offset = data.geom_xpos[obj] - (p_left + p_right) / 2
+        pad = data.geom_xmat[left].reshape(3, 3)
+        closing = int(np.argmax(np.abs(pad.T @ axis)))
+        within_pads = all(abs(offset @ pad[:, i]) <= model.geom_size[left][i] for i in range(3) if i != closing)
+        between = abs(gap - width) < self.GRASP_GAP_TOLERANCE and abs(offset @ axis) < self.GRASP_CENTER_TOLERANCE
+        return {"finger_gap": float(gap), "object_width": float(width), "grasp_center_offset": float(offset @ axis),
+                "between_fingers": bool(between), "grasped_geometric": bool(between and within_pads)}

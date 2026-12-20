@@ -48,11 +48,29 @@ def move_towards(env, pos, gripper):
 
 FINGERS = set(multi_object_fetch.env.ManipulateEnv.FINGERS)
 
-# The dev branch's own outcome under mujoco-py 2.1 here (mof-text env, gym 0.17): these fail from the commit that added
-# them on (bisected), so they were written against another set-up (dynalang's gym 0.26 stack).
-REFERENCE_PUSH_FAILURE = "under mujoco-py 2.1 a step of the push counts as grasped, lifted or held"
-REFERENCE_STACK_FAILURES = {'Onto1': "under mujoco-py 2.1 a scripted stack ends with object0 not placed",
-                            'Onto1Fixed': "under mujoco-py 2.1 a scripted stack never holds object0"}
+# Scripted episodes that fail, per physics (backend.PHYSICS). Under mujoco-py 2.1 here (mof-text env, gym 0.17) they
+# fail from the commit that added them on (bisected): they were written against another set-up (dynalang's gym 0.26
+# stack). The port's exact physics fails the same way; standard and native physics fail some differently.
+_PUSH_GRASPED = "a step of the push counts as grasped, lifted or held"
+_PUSH_NO_TOUCH = "the fingertips never both touch the block during the push"
+_NOT_PLACED = "a scripted stack ends with object0 not placed"
+_NEVER_HELD = "a scripted stack never holds object0"
+_NEVER_ON_BASE = "object0 is never held on the base"
+_BASE_SHIFTS = "the free tower shifts 1.4 (native) to 1.7 cm (standard) while object0 is put on it [1 cm]"
+KNOWN_FAILURES = {
+    'push_with_closed_fingers': {'reference': _PUSH_GRASPED, 'exact': _PUSH_GRASPED,
+                                 'standard': _PUSH_NO_TOUCH, 'native': _PUSH_NO_TOUCH},
+    'stack_Onto1': {'reference': _NOT_PLACED, 'exact': _NOT_PLACED, 'standard': _NEVER_ON_BASE,
+                    'native': _NEVER_ON_BASE},
+    'stack_Onto1Fixed': {'reference': _NEVER_HELD, 'exact': _NEVER_HELD},
+    'stack_Onto2': {'standard': _BASE_SHIFTS, 'native': _BASE_SHIFTS},
+}
+
+
+def known_failure(name):
+    """xfail (strict) where scripted episode ``name`` is known to fail in this run's physics."""
+    reason = KNOWN_FAILURES.get(name, {}).get(backend.PHYSICS)
+    return pytest.mark.xfail(reason is not None, strict=True, reason=f"{backend.PHYSICS} physics: {reason}")
 
 
 def check_step(info):
@@ -269,7 +287,7 @@ def test_edge_pinch_is_a_contact_grasp_but_not_geometric():
     assert any(i['held'] for i in infos) and max(i['object_lift'] for i in infos) > 0.1
 
 
-@pytest.mark.xfail(backend.IS_REFERENCE, strict=True, reason=REFERENCE_PUSH_FAILURE)
+@known_failure('push_with_closed_fingers')
 def test_push_with_closed_fingers_is_not_a_grasp():
     """Pushing with the (blocked, closed) fingers presses both fingertips on one face of the block."""
     env = make('PushRed_0Distractors_Dense-v1', seed=0)
@@ -390,9 +408,7 @@ def test_stack_scene(task, num_distractors):
         assert info['goal_height'] == pytest.approx(2 * b.object_size * height)
 
 
-@pytest.mark.parametrize('task', [pytest.param(t, marks=pytest.mark.xfail(
-    backend.IS_REFERENCE and t in REFERENCE_STACK_FAILURES, strict=True, reason=REFERENCE_STACK_FAILURES.get(t, '')))
-    for t in STACK_TASKS])
+@pytest.mark.parametrize('task', [pytest.param(t, marks=known_failure(f'stack_{t}')) for t in STACK_TASKS])
 def test_stack_scripted_success(task):
     env = make(f'Stack{task}_2Distractors_Dense-v1', seed=1)
     for _ in range(3):
