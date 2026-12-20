@@ -46,23 +46,120 @@ def test_blocks_start_at_rest_by_default(environment):
     np.testing.assert_array_equal(obs["desired_goal"], obs_kept["desired_goal"])
 
 
-@pytest.mark.parametrize("environment, task", [("Push", "Red"), ("Pick", "Multicolor"), ("Stack", "Onto2")])
-def test_blocks_are_at_rest_after_an_unstable_step(environment, task, monkeypatch):
-    """A step that raises MujocoException restores the stored state; by default its blocks stop too."""
-    from fbc.envs.robotics import fetch_env
+UNSTABLE_TASKS = [("Push", "Red"), ("Pick", "Multicolor"), ("Stack", "Onto2"), ("Reach", "MulticolorShape")]
+SCRIPT = ([0.5, -0.5, 0.2, 1.0], [-0.3, 0.2, -0.4, -1.0])
 
-    def explode(self, action):
-        raise backend.MujocoException("forced instability")
 
+def _blow_up(self, action):
+    """The step diverges: the state is garbage when MuJoCo gives up."""
+    self.sim.data.qpos[:] = np.nan
+    self.sim.data.qvel[:] = 1e10
+    raise backend.MujocoException("forced instability")
+
+
+def _copy(obs):
+    return {key: np.array(value, copy=True) for key, value in obs.items()}
+
+
+def _assert_same_obs(obs, expected):
+    assert obs.keys() == expected.keys()
+    for key in expected:
+        np.testing.assert_array_equal(obs[key], expected[key], err_msg=key)
+
+
+def _sim_state(env):
+    sim = env.unwrapped.sim
+    return np.array(sim.data.qpos, copy=True), np.array(sim.data.qvel, copy=True)
+
+
+def _unstable_env(environment, task, steps=SCRIPT):
+    """A seeded env after ``steps``: the last good observation and simulation state."""
     env = gym.make(scenarios.env_id(environment, task, 2))
-    scenarios.reset(env, 3)
-    env.step(np.array([0.5, -0.5, 0.2, 1.0]))
-    monkeypatch.setattr(fetch_env.FetchEnv, "step", explode)
+    obs = scenarios.reset(env, 3)
+    for action in steps:
+        obs, *_ = env.step(np.array(action))
+    return env, _copy(obs), _sim_state(env)
+
+
+@pytest.mark.parametrize("environment, task", UNSTABLE_TASKS)
+def test_an_unstable_step_returns_the_last_good_observation(environment, task, monkeypatch):
+    """A step that raises MujocoException ends the episode where it was: the observation and the
+    simulation are those of the last good step, not the state stored at construction."""
+    from fbc.envs.robotics import fetch_env
+    env, kept, state = _unstable_env(environment, task)
+    monkeypatch.setattr(fetch_env.FetchEnv, "step", _blow_up)
     obs, reward, done, info = env.step(np.zeros(4))
-    assert info["unstable"] and done
+    assert (reward, done, info["unstable"], info["success"]) == (0.0, True, True, False)
+    _assert_same_obs(obs, kept)
+    for after, before in zip(_sim_state(env), state):
+        np.testing.assert_array_equal(after, before)
+    env.close()
+
+
+@pytest.mark.parametrize("environment, task", UNSTABLE_TASKS)
+def test_an_unstable_first_step_returns_the_reset_observation(environment, task, monkeypatch):
+    from fbc.envs.robotics import fetch_env
+    env, kept, state = _unstable_env(environment, task, steps=())
+    monkeypatch.setattr(fetch_env.FetchEnv, "step", _blow_up)
+    obs, _, done, info = env.step(np.zeros(4))
+    assert done and info["unstable"]
+    _assert_same_obs(obs, kept)
+    for after, before in zip(_sim_state(env), state):
+        np.testing.assert_array_equal(after, before)
+    env.close()
+
+
+def test_an_unstable_step_renders_the_last_good_frame(monkeypatch):
+    from fbc.envs.robotics import fetch_env
+    env, _, _ = _unstable_env("Push", "Red")
+    frame = env.render(mode="rgb_array", size=(64, 64)).astype(int)
+    monkeypatch.setattr(fetch_env.FetchEnv, "step", _blow_up)
+    env.step(np.zeros(4))
+    after = env.render(mode="rgb_array", size=(64, 64)).astype(int)
+    assert np.isfinite(env.unwrapped.sim.data.qpos).all()
+    # The GPU rasteriser may differ by a level or two on a few pixels between renders.
+    assert np.mean(np.abs(after - frame) > 2) <= 1e-3
+    env.close()
+
+
+def test_the_last_good_observation_is_kept_apart_from_the_returned_ones(monkeypatch):
+    """Changing a returned observation in place does not change what a later unstable step returns,
+    also for two unstable steps in a row."""
+    from fbc.envs.robotics import fetch_env
+    env = gym.make(scenarios.env_id("Pick", "Multicolor", 2))
+    scenarios.reset(env, 3)
+    obs, *_ = env.step(np.array(SCRIPT[0]))
+    kept = _copy(obs)
+    for value in obs.values():
+        value[...] = 0
+    monkeypatch.setattr(fetch_env.FetchEnv, "step", _blow_up)
+    first, *_ = env.step(np.zeros(4))
+    _assert_same_obs(first, kept)
+    for value in first.values():
+        value[...] = -1
+    second, _, done, info = env.step(np.zeros(4))
+    assert done and info["unstable"]
+    _assert_same_obs(second, kept)
+    env.close()
+
+
+@pytest.mark.parametrize("environment, task", [("Push", "Red"), ("Stack", "Onto2")])
+def test_a_reset_after_an_unstable_step_starts_as_before(environment, task, monkeypatch):
+    """The next episode starts as one after a normal episode does: the same seed gives the same
+    reset observation, and the blocks are at rest."""
+    from fbc.envs.robotics import fetch_env
+    env = gym.make(scenarios.env_id(environment, task, 2))
+    first = _copy(scenarios.reset(env, 3))
+    env.step(np.array(SCRIPT[0]))
+    with monkeypatch.context() as patch:
+        patch.setattr(fetch_env.FetchEnv, "step", _blow_up)
+        env.step(np.zeros(4))
+    _assert_same_obs(scenarios.reset(env, 3), first)
     sim = env.unwrapped.sim
     free = [f"{o}:joint" for o in env.unwrapped.object_names if f"{o}:joint" in sim.model.joint_names]
     np.testing.assert_array_equal([sim.data.get_joint_qvel(n) for n in free], 0)
+    obs, *_ = env.step(np.zeros(4))
+    assert all(np.isfinite(value).all() for value in obs.values())
     env.close()
 
 
