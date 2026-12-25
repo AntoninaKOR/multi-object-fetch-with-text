@@ -226,14 +226,28 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
             else build_instruction(environment, task)
         )
 
-    def _init_shape_pairs(self, split: Optional[str], heldout_pairs) -> None:
+    def _init_shape_pairs(self, split: Optional[str], heldout_pairs, same_color: Optional[int] = None,
+                          same_shape: Optional[int] = None) -> None:
         """MulticolorShape: (color, shape) pairs the target and the other objects may use, for split None (every
-        pair), "train" (never a held-out pair, on any object) or "val" (the target is always a held-out pair)."""
+        pair), "train" (never a held-out pair, on any object) or "val" (the target is always a held-out pair).
+
+        same_color, same_shape (difficulty level, both or neither): exactly this many distractors share the
+        target's color (not its shape), and this many its shape (not its color); the others share neither. None:
+        one of each when there are enough distractors, the rest any unused pair (see _sample_shape_objects)."""
         if split not in (None, 'train', 'val'):
             raise ValueError(f"Invalid split: {split}")
         if split is not None and self.task != 'MulticolorShape':
             raise ValueError("split is only supported by MulticolorShape")
+        if (same_color is None) != (same_shape is None):
+            raise ValueError("Give both same_color and same_shape, or neither")
+        if same_color is not None:
+            if self.task != 'MulticolorShape':
+                raise ValueError("same_color and same_shape are only supported by MulticolorShape")
+            if same_color < 0 or same_shape < 0 or same_color + same_shape > self.num_distractors:
+                raise ValueError(f"Need 0 <= same_color + same_shape <= num_distractors, got same_color="
+                                 f"{same_color}, same_shape={same_shape}, num_distractors={self.num_distractors}")
         self.split = split
+        self.same_color, self.same_shape = same_color, same_shape
         heldout = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(s))
                    for c, s in (MULTICOLORSHAPE_HELDOUT if heldout_pairs is None else heldout_pairs)}
         pairs = [(c, s) for c in range(len(COLOR_NAMES)) for s in range(len(MULTISHAPE_NAMES))]
@@ -241,10 +255,32 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         self.target_pairs = [p for p in pairs if (p in heldout) == (split == 'val')] if split else pairs
         self.object_pairs = [p for p in pairs if p not in heldout] if split == 'train' else pairs
         self.heldout_pairs = sorted(heldout)
+        if same_color is not None:
+            # Only targets that leave enough pairs for the level (e.g. in training, some colors have just 2 other
+            # shapes outside the held-out pairs, so they cannot be the target of 3 same-color distractors).
+            self.target_pairs = [t for t in self.target_pairs
+                                 if all(len(group) >= n for group, n in zip(self._distractor_groups(t),
+                                                                            self._level_counts()))]
+            if not self.target_pairs:
+                raise ValueError(f"No target (color, shape) pair has {same_color} same-color, {same_shape} "
+                                 f"same-shape and {self._level_counts()[2]} other distractors (split={split})")
+
+    def _level_counts(self) -> Tuple[int, int, int]:
+        """Distractors sharing the target's color, sharing its shape, and sharing neither."""
+        return self.same_color, self.same_shape, self.num_distractors - self.same_color - self.same_shape
+
+    def _distractor_groups(self, target):
+        """Pairs in self.object_pairs that share target's color only, its shape only, and neither."""
+        color, shape = target
+        same_color = [(c, s) for c, s in self.object_pairs if c == color and s != shape]
+        same_shape = [(c, s) for c, s in self.object_pairs if s == shape and c != color]
+        neither = [(c, s) for c, s in self.object_pairs if c != color and s != shape]
+        return same_color, same_shape, neither
 
     def _sample_shape_objects(self, num_distractors: int):
         """MulticolorShape: (color index, MULTISHAPE_NAMES index) of the target, then of each distractor; sets the
-        episode's target color, shape and instruction."""
+        episode's target color, shape and instruction. Every object gets a distinct pair, so the instruction always
+        names exactly one object."""
         assert len(self.color_names) == len(self.colors) and len(SHAPE_NAMES) == len(self.shape_geoms)
 
         def pick(candidates, why):
@@ -256,22 +292,33 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         # Pairs come from self.target_pairs / self.object_pairs (see _init_shape_pairs).
         color, shape = pick(self.target_pairs, "the target")
         objects = [(color, shape)]
-        if num_distractors > 0:
-            # The target's color with another shape, so color alone is not enough.
-            objects.append(pick([(c, s) for c, s in self.object_pairs if c == color and s != shape],
-                                "a same-color distractor"))
-        if num_distractors > 1:
-            # The target's shape with another color, so shape alone is not enough.
-            objects.append(pick([(c, s) for c, s in self.object_pairs if s == shape and c != color],
-                                "a same-shape distractor"))
-        # The rest get unused (color, shape) pairs, so the instruction always names exactly one object.
-        unused = [p for p in self.object_pairs if p not in objects]
-        if len(unused) < 1 + num_distractors - len(objects):
-            raise ValueError(f"Not enough (color, shape) pairs for the distractors (split={self.split})")
-        for k in self.np_random.choice(len(unused), size=1 + num_distractors - len(objects), replace=False):
-            objects.append(unused[int(k)])
+        if self.same_color is not None:
+            # Difficulty level: exact counts of same-color, same-shape and unrelated distractors, then shuffled so
+            # that a distractor's kind does not depend on its index.
+            distractors = []
+            for group, n in zip(self._distractor_groups((color, shape)), self._level_counts()):
+                distractors += [group[int(k)] for k in self.np_random.choice(len(group), size=n, replace=False)]
+            objects += [distractors[int(k)] for k in self.np_random.permutation(len(distractors))]
+        else:
+            if num_distractors > 0:
+                # The target's color with another shape, so color alone is not enough.
+                objects.append(pick([(c, s) for c, s in self.object_pairs if c == color and s != shape],
+                                    "a same-color distractor"))
+            if num_distractors > 1:
+                # The target's shape with another color, so shape alone is not enough.
+                objects.append(pick([(c, s) for c, s in self.object_pairs if s == shape and c != color],
+                                    "a same-shape distractor"))
+            # The rest get unused (color, shape) pairs, so the instruction always names exactly one object.
+            unused = [p for p in self.object_pairs if p not in objects]
+            if len(unused) < 1 + num_distractors - len(objects):
+                raise ValueError(f"Not enough (color, shape) pairs for the distractors (split={self.split})")
+            for k in self.np_random.choice(len(unused), size=1 + num_distractors - len(objects), replace=False):
+                objects.append(unused[int(k)])
 
         self.target_color, self.target_shape = color, shape
+        # As sampled (with same_color=None the counts vary between episodes), for breaking results down by level.
+        self.same_color_distractors = sum(1 for c, s in objects[1:] if c == color)
+        self.same_shape_distractors = sum(1 for c, s in objects[1:] if s == shape)
         self.instruction = build_instruction(
             self.environment, self.task, color_name=self.color_names[color], shape_name=MULTISHAPE_NAMES[shape]
         )
@@ -318,7 +365,8 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
     def episode_info(self) -> Dict[str, Any]:
         """Values that are constant within an episode (see docs/metrics.md)."""
         return {"num_distractors": self.num_distractors, "target_color": self.target_color,
-                "target_shape": self.target_shape}
+                "target_shape": self.target_shape, "same_color_distractors": self.same_color_distractors,
+                "same_shape_distractors": self.same_shape_distractors}
 
     def step_info(self) -> Dict[str, Any]:
         """Per-step physical quantities used by the evaluation metrics (see docs/metrics.md)."""
@@ -353,6 +401,9 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         self.target_color = -1
         # Index into MULTISHAPE_NAMES of the instructed shape; -1 for tasks without a named shape.
         self.target_shape = -1
+        # MulticolorShape: distractors with the target's color (other shape) / shape (other color); -1 otherwise.
+        self.same_color_distractors = -1
+        self.same_shape_distractors = -1
 
         if self.randomize_table_color:
             table_color = np.random.uniform(0, 1, size=3)
@@ -377,16 +428,18 @@ class ReachEnv(MultiObjectFetchEnv):
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
                  num_distractors: int = 1, reward_type: str = "Dense", task: str = "Red", width: int = 512,
                  height: int = 512, environment: str = "Reach", split: Optional[str] = None,
-                 heldout_pairs: Optional[Sequence[Tuple[str, str]]] = None) -> None:
+                 heldout_pairs: Optional[Sequence[Tuple[str, str]]] = None, same_color: Optional[int] = None,
+                 same_shape: Optional[int] = None) -> None:
         """split (MulticolorShape only): None uses every (color, shape) pair; "train" never shows a held-out pair,
         on any object; "val" always instructs a held-out pair (distractors may use any pair). heldout_pairs:
-        (color name, shape name) pairs to hold out, MULTICOLORSHAPE_HELDOUT by default."""
+        (color name, shape name) pairs to hold out, MULTICOLORSHAPE_HELDOUT by default. same_color, same_shape
+        (MulticolorShape only): difficulty level, see _init_shape_pairs."""
         super().__init__(
             initial_qpos, obs_type, object_size, target_size, robot_configuration, viewpoint,
             environment=environment, task=task,
         )
         self.num_distractors = num_distractors
-        self._init_shape_pairs(split, heldout_pairs)
+        self._init_shape_pairs(split, heldout_pairs, same_color, same_shape)
         self.width = width
         self.height = height
 
@@ -412,7 +465,7 @@ class ReachEnv(MultiObjectFetchEnv):
 
         gym_utils.EzPickle.__init__(self, initial_qpos, obs_type, object_size, target_size, robot_configuration,
                                     viewpoint, num_distractors, reward_type, task, width, height, environment,
-                                    split, heldout_pairs)
+                                    split, heldout_pairs, same_color, same_shape)
         os.remove(MODEL_XML_PATH)
 
 
@@ -614,8 +667,9 @@ class ManipulateEnv(MultiObjectFetchEnv):
                  num_distractors: int = 1, reward_type: str = "Dense", task: str = "Red", width: int = 512,
                  height: int = 512, target_in_the_air=True, block_gripper=False,
                  environment: str = "Pick", split: Optional[str] = None,
-                 heldout_pairs: Optional[Sequence[Tuple[str, str]]] = None) -> None:
-        """split, heldout_pairs (MulticolorShape only): as for ReachEnv."""
+                 heldout_pairs: Optional[Sequence[Tuple[str, str]]] = None, same_color: Optional[int] = None,
+                 same_shape: Optional[int] = None) -> None:
+        """split, heldout_pairs, same_color, same_shape (MulticolorShape only): as for ReachEnv."""
         super().__init__(
             initial_qpos, obs_type, object_size, target_size, robot_configuration, viewpoint,
             environment=environment, task=task,
@@ -625,7 +679,7 @@ class ManipulateEnv(MultiObjectFetchEnv):
         self.object_names = ['object{}'.format(i) for i in range(self.num_blocks)]
         self.width = width
         self.height = height
-        self._init_shape_pairs(split, heldout_pairs)
+        self._init_shape_pairs(split, heldout_pairs, same_color, same_shape)
 
         # MulticolorShape: every block can take any shape; mesh shapes collide as their convex pieces.
         self.shape_objects = ({shape: (MESH_DIR / f"{shape}.stl", sorted(PIECES_DIR.glob(f"{shape}_*.stl"),
@@ -657,7 +711,7 @@ class ManipulateEnv(MultiObjectFetchEnv):
             initial_qpos=initial_qpos, reward_type=reward_type, obs_type=obs_type, render_size=0)
         gym_utils.EzPickle.__init__(self, initial_qpos, obs_type, object_size, target_size, robot_configuration,
                                     viewpoint, num_distractors, reward_type, task, width, height, target_in_the_air,
-                                    block_gripper, environment, split, heldout_pairs)
+                                    block_gripper, environment, split, heldout_pairs, same_color, same_shape)
         os.remove(MODEL_XML_PATH)
         table = self.sim.model.geom_name2id('table0')
         self.table_top = float(self.sim.model.body_pos[self.sim.model.geom_bodyid[table]][2]

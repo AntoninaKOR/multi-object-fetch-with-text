@@ -920,3 +920,106 @@ def push_to_goal(env, steps):
         if info['success']:
             break
     return infos
+
+
+# MulticolorShape difficulty levels: C{c}S{s} has exactly c same-color and s same-shape distractors.
+LEVEL = '{}MulticolorShapeC{}S{}_{}Distractors_Dense{}-v1'
+
+
+def level_counts(pairs):
+    """(same color, other shape), (same shape, other color) and unrelated distractors of pairs[0]."""
+    color, shape = pairs[0]
+    same_color = sum(1 for c, s in pairs[1:] if c == color and s != shape)
+    same_shape = sum(1 for c, s in pairs[1:] if s == shape and c != color)
+    return same_color, same_shape, len(pairs) - 1 - same_color - same_shape
+
+
+@pytest.mark.parametrize('same_color,same_shape,num_distractors', [
+    (0, 0, 0), (0, 0, 4), (4, 0, 4), (0, 4, 4), (2, 2, 4), (1, 0, 1), (0, 1, 2), (3, 1, 4)])
+def test_shape_level_scene(same_color, same_shape, num_distractors):
+    env = make(LEVEL.format('Reach', same_color, same_shape, num_distractors, ''))
+    assert (env.same_color, env.same_shape) == (same_color, same_shape)
+    assert env.spec.max_episode_steps == 100
+    target_shapes, kinds_by_index = set(), set()
+    for _ in range(80):
+        env.reset()
+        pairs = [o[:2] for o in multishape_objects(env)]
+        assert pairs[0] == (env.target_color, env.target_shape)
+        assert len(set(pairs)) == len(pairs)  # exactly one object matches the instruction
+        assert level_counts(pairs) == (same_color, same_shape, num_distractors - same_color - same_shape)
+        assert (env.same_color_distractors, env.same_shape_distractors) == (same_color, same_shape)
+        target_shapes.add(pairs[0][1])
+        if num_distractors:
+            kinds_by_index.add(pairs[1][0] == pairs[0][0])
+    assert target_shapes == set(range(len(MULTISHAPE_NAMES)))
+    if 0 < same_color < num_distractors:
+        assert kinds_by_index == {True, False}  # distractor kinds are shuffled over the sites
+
+
+def test_shape_level_info():
+    env = make(LEVEL.format('Reach', 1, 2, 4, ''))
+    env.reset()
+    _, _, _, info = env.step(env.action_space.sample())
+    assert (info['same_color_distractors'], info['same_shape_distractors']) == (1, 2)
+    env = make('ReachMulticolor_2Distractors_Dense-v1')
+    env.reset()
+    _, _, _, info = env.step(env.action_space.sample())
+    assert (info['same_color_distractors'], info['same_shape_distractors']) == (-1, -1)
+
+
+def test_shape_without_level_reports_sampled_counts():
+    env = make(SHAPE.format(4))
+    for _ in range(10):
+        env.reset()
+        pairs = [o[:2] for o in multishape_objects(env)]
+        same_color, same_shape, _ = level_counts(pairs)
+        assert (env.same_color_distractors, env.same_shape_distractors) == (same_color, same_shape)
+        assert same_color >= 1 and same_shape >= 1
+
+
+@pytest.mark.parametrize('same_color,same_shape', [(0, 4), (3, 1), (2, 2)])
+@pytest.mark.parametrize('split', ['Train', 'Val'])
+def test_shape_level_split(split, same_color, same_shape):
+    env = make(LEVEL.format('Reach', same_color, same_shape, 4, f'_{split}'))
+    for _ in range(30):
+        env.reset()
+        pairs = [o[:2] for o in multishape_objects(env)]
+        assert (pairs[0] in HELDOUT) == (split == 'Val')
+        if split == 'Train':
+            assert not set(pairs) & HELDOUT
+        assert len(set(pairs)) == len(pairs)
+        assert level_counts(pairs)[:2] == (same_color, same_shape)
+
+
+def test_shape_level_train_restricts_targets():
+    # A training target with c same-color distractors needs c + 1 training shapes of its color. With 5 shapes the
+    # colors held out for 2 shapes have only 3, so C3 _Train targets only the other colors and C4 _Train has none.
+    held_per_color = {c: sum(1 for hc, _ in HELDOUT if hc == c) for c in range(len(COLOR_NAMES))}
+    env = make(LEVEL.format('Reach', 3, 0, 4, '_Train'))
+    train = {(c, sh) for c in range(len(COLOR_NAMES)) for sh in range(len(MULTISHAPE_NAMES))} - HELDOUT
+    assert set(env.target_pairs) == {(c, sh) for c, sh in train
+                                     if len(MULTISHAPE_NAMES) - held_per_color[c] >= 4}
+    assert set(env.target_pairs) != train
+    with pytest.raises(ValueError, match='No target'):
+        gym.make(LEVEL.format('Reach', 4, 0, 4, '_Train'))
+
+
+@pytest.mark.parametrize('same_color,same_shape', [(2, 1), (0, 2)])
+def test_push_shape_level(same_color, same_shape):
+    env = make(LEVEL.format('Push', same_color, same_shape, 3, ''))
+    for _ in range(10):
+        env.reset()
+        pairs = push_shape_objects(env)
+        assert len(set(pairs)) == len(pairs)
+        assert level_counts(pairs) == (same_color, same_shape, 3 - same_color - same_shape)
+
+
+def test_shape_level_errors():
+    with pytest.raises(gym.error.Error):  # not registered: more matching distractors than distractors
+        gym.make(LEVEL.format('Reach', 2, 1, 2, ''))
+    with pytest.raises(ValueError, match='same_color'):
+        gym.make(SHAPE.format(2), same_color=1)
+    with pytest.raises(ValueError, match='num_distractors'):
+        gym.make(SHAPE.format(2), same_color=2, same_shape=1)
+    with pytest.raises(ValueError, match='only supported by MulticolorShape'):
+        gym.make('ReachMulticolor_2Distractors_Dense-v1', same_color=1, same_shape=0)

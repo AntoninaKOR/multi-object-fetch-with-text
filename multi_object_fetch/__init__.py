@@ -47,13 +47,28 @@ for environment in ['Reach', 'Push', 'Pick']:
                     kwargs=kwargs,
                     max_episode_steps=max_episode_steps,
                 )
-                if task == 'MulticolorShape':
+                if task != 'MulticolorShape':
+                    continue
+                # Difficulty levels: {environment}MulticolorShapeC{c}S{s}_... has exactly c distractors with the
+                # target's color (other shape), s with its shape (other color), and the rest with neither.
+                levels = [(None, None)] + [(c, s) for c in range(num_distractors + 1)
+                                           for s in range(num_distractors + 1 - c)]
+                for same_color, same_shape in levels:
+                    level = '' if same_color is None else f'C{same_color}S{same_shape}'
+                    level_kwargs = {**kwargs, 'same_color': same_color, 'same_shape': same_shape}
+                    if level:
+                        register(
+                            id=f'{environment}{task}{level}_{num_distractors}Distractors_{reward_type}-v1',
+                            entry_point=entry_point,
+                            kwargs=level_kwargs,
+                            max_episode_steps=max_episode_steps,
+                        )
                     # Held-out (color, shape) pairs: _Train never shows them, _Val always instructs one.
                     for split in ['train', 'val']:
                         register(
-                            id=f'{environment}{task}_{num_distractors}Distractors_{reward_type}_{split.capitalize()}-v1',
+                            id=f'{environment}{task}{level}_{num_distractors}Distractors_{reward_type}_{split.capitalize()}-v1',
                             entry_point=entry_point,
-                            kwargs={**kwargs, 'split': split},
+                            kwargs={**level_kwargs, 'split': split},
                             max_episode_steps=max_episode_steps,
                         )
 
