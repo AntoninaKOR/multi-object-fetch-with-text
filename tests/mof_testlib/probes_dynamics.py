@@ -234,6 +234,24 @@ def step_env(source):
     return out
 
 
+# The init golden with 2.1's height_offset of each Stack source's env. The env measures it at construction,
+# and blocks rest higher in native and standard physics.
+HEIGHT_OFFSET_GOLDENS = {"stack": "init_stack_onto2_n1", "stack_fixed": "init_stack_onto1fixed_n2"}
+
+
+def rewards(source):
+    """The Shaped and LiftRamp rewards, and the state they are computed from, in each recorded state. No
+    physics step, so they match 2.1 in every physics mode."""
+    states = _unflatten_states(goldens.load(f"inputs__step_{source}"))
+    env = _make_source_env(source)
+    env.height_offset = float(goldens.load(HEIGHT_OFFSET_GOLDENS[source])["construct/height_offset"])
+    out = {}
+    for key, rec in states.items():
+        _inject(env, rec)
+        out[key] = {"state": env._shaped_state(), "shaped": env.shaped_reward(), "lift_ramp": env.lift_ramp_reward()}
+    return out
+
+
 def _split_object_rotation(flat):
     """Replace object0's Euler angles in each observation by a rotation matrix.
 
@@ -260,6 +278,8 @@ for _src in STEP_SOURCES:
     register_inputs(f"step_{_src}", lambda s=_src: generate_step_states(s))
     register(f"step_raw_{_src}", "step", lambda s=_src: step_raw(s))
     register(f"step_env_{_src}", "env_step", lambda s=_src: step_env(s), compare=compare_observations)
+for _src in HEIGHT_OFFSET_GOLDENS:
+    register(f"rewards_{_src}", "kinematics", lambda s=_src: rewards(s))
 
 
 # --------------------------------------------------------------------------------------

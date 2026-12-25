@@ -338,7 +338,7 @@ def text_errors():
         "pick_shape_task": _status(reset("Pick", "Multicolor", 1, task="MulticolorShape")),
         "push_stack_task": _status(reset("Push", "Red", 1, task="Onto1")),
         "stack_red_task": _status(reset("Stack", "Onto1", 1, task="Red")),
-        "stack_unknown_reward": _status(lambda: scenarios.make("Stack", "Onto1", 0, reward_type="Shaped")),
+        "stack_unknown_reward": _status(lambda: scenarios.make("Stack", "Onto1", 0, reward_type="Smooth")),
         "stack_n5_unregistered": _status(lambda: scenarios.make("Stack", "Onto1", 5)),
         "shape_pick_unregistered": _status(lambda: scenarios.make("Pick", "MulticolorShape", 1)),
         "odd_n1_unregistered": _status(lambda: scenarios.make("Reach", "Odd", 1)),
@@ -445,7 +445,8 @@ def info_controller(environment, task, n, reward_type, seed):
 
 
 def info_stack(task, n, reward_type, seed):
-    """The dev tests' scripted stack; per step the info, the reward and every reward type."""
+    """The dev tests' scripted stack; per step the info, the reward, and the Staged and
+    ManiSkill rewards."""
     env = scenarios.make_unwrapped("Stack", task, n, reward_type)
     scenarios.reset(env, seed)
     rows = []
@@ -629,7 +630,7 @@ for _name, _args in INFO_CONTROLLER_RUNS.items():
 for _task in scenarios.STACK_TASKS:
     register(f"info_stack_{_task.lower()}_n2", "info", lambda t=_task: info_stack(t, 2, "Dense", 1),
              compare=compare_info)
-for _reward in ("Sparse", "Staged", "ManiSkill"):
+for _reward in ("Sparse", "Staged", "ManiSkill", "Shaped", "LiftRamp"):
     register(f"info_stack_onto1fixed_n0_{_reward.lower()}", "info",
              lambda r=_reward: info_stack("Onto1Fixed", 0, r, 1), compare=compare_info)
 register("info_stack_events", "info", info_stack_events, compare=compare_info)

@@ -27,7 +27,7 @@ def test_the_text_tasks_are_registered():
     multicolor = [i for i in TEXT_IDS if "Multicolor_" in i]
     assert len(multicolor) == 3 * 5 * 2           # Reach / Push / Pick x 0-4 distractors x Sparse / Dense
     assert len(shape) == 5 * 2 * 3                # Reach only x (all pairs, _Train, _Val)
-    assert len(stack) == 4 * 5 * 4                # 4 tasks x 0-4 distractors x 4 reward types
+    assert len(stack) == 4 * 5 * 6                # 4 tasks x 0-4 distractors x 6 reward types
     assert all(i.startswith("Reach") for i in shape)
     steps = {"Reach": 100, "Push": 200, "Pick": 200, "Stack": 100}   # Multicolor(Shape): twice the usual
     for env_id in TEXT_IDS:

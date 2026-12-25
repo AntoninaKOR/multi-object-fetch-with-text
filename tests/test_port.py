@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from mof_testlib import backend, bootstrap, scenarios
+from multi_object_fetch.utils.parser import MOFParser
 
 pytestmark = pytest.mark.skipif(backend.IS_REFERENCE, reason="tests the MuJoCo 4.1 port")
 
@@ -199,6 +200,12 @@ def test_no_mujoco_py_import_is_left():
     assert sources
     pattern = re.compile(r"^\s*(from|import)\s+mujoco_py\b", re.M)
     assert [str(p) for p in sources if pattern.search(p.read_text())] == []
+
+
+def test_the_parser_accepts_the_registered_reward_types():
+    registered = {s._kwargs["reward_type"] for s in gym.envs.registry.all() if s.id.startswith("Stack")}
+    choices = next(a.choices for a in MOFParser()._actions if a.dest == "reward_type")
+    assert set(choices) == registered
 
 
 def test_asset_fingerprint_follows_contents_not_transient_files(tmp_path):
