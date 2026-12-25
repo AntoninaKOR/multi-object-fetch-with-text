@@ -199,6 +199,8 @@ _STANDARD = {
                                 "by 0.10 [5e-3], the ManiSkill reward by 0.14 [0.03]",
     "info_stack_onto1fixed_n0_sparse": _STACK_HELD.format(13),
     "info_stack_onto1fixed_n0_staged": _STACK_HELD.format(13),
+    "info_stack_onto1fixed_n0_shaped": _STACK_HELD.format(13),
+    "info_stack_onto1fixed_n0_liftramp": _STACK_HELD.format(13),
     "info_stack_onto1fixed_n0_maniskill": _STACK_HELD.format(13) + ", the reward by 1.0e-2 [5e-3]",
     "info_stack_events": "object0 dropped at the corner of the xy tolerance is placed a step "
                          "apart (that step's reward differs by 0.71 [5e-3]); pushing the free "
@@ -369,6 +371,8 @@ _NATIVE = {
                                 "by 0.10 [5e-3], the ManiSkill reward by 0.14 [0.03]",
     "info_stack_onto1fixed_n0_sparse": _STACK_HELD.format(13),
     "info_stack_onto1fixed_n0_staged": _STACK_HELD.format(13),
+    "info_stack_onto1fixed_n0_shaped": _STACK_HELD.format(13),
+    "info_stack_onto1fixed_n0_liftramp": _STACK_HELD.format(13),
     "info_stack_onto1fixed_n0_maniskill": _STACK_HELD.format(13) + ", the reward by 7.9e-3 [5e-3]",
     "info_stack_events": "object0 dropped at the corner of the xy tolerance is placed a step "
                          "apart (that step's reward differs by 0.71 [5e-3]); pushing the welded "

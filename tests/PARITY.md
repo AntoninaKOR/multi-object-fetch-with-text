@@ -2,11 +2,15 @@
 
 The goldens in `tests/golden/` were recorded with the original code, the `dev` branch (commit
 `189886a`, with the text tasks; plus `621e22a`, which lets numpy 1 read its `embeds.pkl`), on
-mujoco-py 2.1.2.14 / MuJoCo 2.1.0, and the reference reproduces all of them (images within two intensity levels on at most 0.1% of pixels: the GPU rasteriser
-is not bit-exact between runs). The port (branch `dev_mujoco4`, `mujoco` 4.1.0, and
-fbc, the MuJoCo 4.1 port of fetch-block-construction) is compared with the tolerances in
-`mof_testlib/tolerances.py`. Each category's default is the target set before porting,
-and the overrides there are the residuals measured below (about 2x, rounded up).
+mujoco-py 2.1.2.14 / MuJoCo 2.1.0, and the reference reproduces all of them (images within two
+intensity levels on at most 0.1% of pixels: the GPU rasteriser is not bit-exact between runs).
+`pure_registration` and the probes of the Shaped and LiftRamp rewards (`rewards_*`,
+`info_stack_*_shaped`, `info_stack_*_liftramp`) were recorded with the `stack-shaped-reward`
+branch (`5dc5738`, `dev` plus those two rewards, and `621e22a`) on victrix, where the other
+physics goldens are reproduced within 1e-15. The port (branch `dev_mujoco4`, `mujoco` 4.1.0,
+and fbc, the MuJoCo 4.1 port of fetch-block-construction) is compared with the tolerances in
+`mof_testlib/tolerances.py`. Each category's default is the target set before porting, and the
+overrides there are the residuals measured below (about 2x, rounded up).
 
 Run `python tests/parity_report.py --keys` under either interpreter for the live numbers.
 
@@ -53,9 +57,9 @@ Measured in `exact` physics (`FBC_PHYSICS=exact`), the closest the port gets to 
 
 | Category | What | Target | Measured on 4.1 | Status |
 |---|---|---|---|---|
-| pure | 224 env ids, kwargs, generated XML over the parameter grid, colours, colour distances, parser, instructions, embeddings, `LanguageWrapper`, mesh assets | exact | exact (XML after the comment fix) | met |
+| pure | 264 env ids, kwargs, generated XML over the parameter grid, colours, colour distances, parser, instructions, embeddings, `LanguageWrapper`, mesh assets | exact | exact (XML after the comment fix) | met |
 | model | compiled models: Reach, Push, Pick, Stack, MulticolorShape, 0-4 distractors, default and simplified robot | 1e-9 | 1e-9; mesh-derived sizes 1.9e-7, model centre 5.6e-9 | met (mesh: residual 2) |
-| kinematics | poses, Jacobians, mass matrix, bias forces at fixed states | 1e-9 | 9e-14 | met |
+| kinematics | poses, Jacobians, mass matrix, bias forces, and the Shaped and LiftRamp rewards, at fixed states | 1e-9 | 9e-14 | met |
 | init | state after construction and after seeded resets, goals, sites, colours, instructions, shapes | 1e-6 | qpos 3.5e-7, goals 1.4e-7, qvel 2.3e-5; colours, instructions and RNG exact; two welded-tower Stack constructions differ, see below | met for positions but two; velocities: residual 1 |
 | step | one `mj_step` from recorded states | 1e-6 | qpos 1.0e-8, qvel 5.8e-7, contact depth 1.5e-8, qacc 5.8e-4 | met but for qacc (residual 1) |
 | env_step | one `env.step`, observation and reward | 1e-5 | observation 1.5e-7, achieved goal 7e-9, reward 1.6e-8, qvel 5.8e-6 | met |
@@ -110,7 +114,7 @@ steps, so this matters most at construction: with several blocks the stack is pu
 apart much harder than in 2.1 (with 5 blocks the top one is still in the air, 25 cm
 above 2.1's, when the initial state is stored). Reach has no boxes and is unaffected.
 
-50 probes then differ beyond their tolerances. They are expected failures in that mode
+52 probes then differ beyond their tolerances. They are expected failures in that mode
 (`MODE_DIFFERENCES["standard"]` in `mof_testlib/tolerances.py`, one measured explanation
 each):
 
@@ -131,7 +135,7 @@ each):
 | `render_multicolor_pick`, `render_stack_frontview`, `render_stack_fixed_topview` | images match; state after the rendered step `qpos` 2.8e-4 to 2.5e-3 [1e-4] |
 | `info_push_red_n0_s2`, `info_push_multicolor_n1_s1`, `info_grasp_events` | the scripted pushes leave 2.1's trajectory: success differs on up to 25% of the steps [5%] |
 | `info_pick_*` (3) | reward 5.7e-3 to 7.2e-3 [5e-3]; in `pick_odd_n2_s3` success comes a step apart |
-| `info_stack_*` (8) | `object0` is held, lifted and touched on 12-13% of the steps differently [5%]; rewards up to 0.23 [5e-3]; the free Onto2 tower shifts 1.7 cm; a block dropped at the corner of the xy tolerance is placed a step apart |
+| `info_stack_*` (10) | `object0` is held, lifted and touched on 12-13% of the steps differently [5%]; rewards up to 0.23 [5e-3]; the free Onto2 tower shifts 1.7 cm; a block dropped at the corner of the xy tolerance is placed a step apart |
 
 All Pick tasks still end as in 2.1, as do the Reach probes and Multicolor's scripted Pick.
 
@@ -140,7 +144,7 @@ All Pick tasks still end as in 2.1, as do the Reach probes and Multicolor's scri
 Plain MuJoCo 4.1: the weld that holds the gripper to its mocap target pulls differently,
 contact margins add up instead of taking the larger one, convex pairs get several
 contacts, box-box contacts have their full depth, and `ctrl`, `mocap_quat` and
-`qacc_warmstart` keep what the program wrote. 75 probes differ beyond their tolerances
+`qacc_warmstart` keep what the program wrote. 77 probes differ beyond their tolerances
 (`MODE_DIFFERENCES["native"]`):
 
 | Probes | Differs from 2.1 by [tolerance] |
@@ -163,7 +167,7 @@ contacts, box-box contacts have their full depth, and `ctrl`, `mocap_quat` and
 | `rollout_shape_reach_axes`, `rollout_multicolor_push_random`, `rollout_stack_random`, `rollout_stack_fixed_random` | the gripper ends 1.5e-2 m from 2.1's; final `qpos` 4.8e-2 to 0.18 [1e-3] |
 | `task_push_multicolor_n2_s1` | succeeds 84 steps from 2.1's; the block is pushed off the table |
 | `render_shape_*` (2), `render_multicolor_pick`, `render_stack_frontview`, `render_stack_fixed_topview` | images match; the state after rendering differs as above |
-| `info_*` (13) | as in `standard`; also `info_pick_red_n1_s1`: the pick lifts the block at other steps (reward 0.76 [5e-3]) |
+| `info_*` (15) | as in `standard`; also `info_pick_red_n1_s1`: the pick lifts the block at other steps (reward 0.76 [5e-3]) |
 
 The other 12 scripted tasks (3 Reach, 5 Pick, Multicolor Reach and Pick, 2 MulticolorShape Reach) end as in 2.1,
 at the same step.
@@ -176,8 +180,9 @@ recorded with `FBC_PHYSICS=<mode> python tests/record_goldens.py --pin`;
 `test_pinned.py`, tolerance 1e-6, images ±2 levels as GPU rasterisation varies from run
 to run). The suite compares only the pins of the mode it runs in, so any change to that
 mode's behaviour is caught. The pins hold for the machine and MuJoCo build that recorded
-them (apollinaris, `mujoco` 4.1.0); on another one, re-record them after confirming
-nothing else changed.
+them: `mujoco` 4.1.0 on apollinaris, or on victrix for the Shaped and LiftRamp probes. All of
+them also hold on victrix. On any other machine, re-record them after confirming nothing else
+changed.
 
 ## Speed
 
