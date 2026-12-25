@@ -58,10 +58,12 @@ for environment in ['Reach', 'Push', 'Pick']:
 # place). Distractors are extra loose blocks.
 # Staged: stepped dense reward, one floor per stage (see StackEnv.staged_reward).
 # ManiSkill: ManiSkill StackCube-v1's normalized dense reward (see StackEnv.maniskill_reward).
+# Shaped: dense reward that pays for every bit of lift, carry and centring (see shaped_stack_reward in env.py).
+# LiftRamp: Shaped's stages with a steep ramp over the first 3 cm of lift (see lift_ramp_stack_reward in env.py).
 for task in ['Onto1', 'Onto1Fixed', 'Onto2', 'Onto2Fixed']:
     tower_height = int(task[len('Onto')])
     for num_distractors in range(0, 5):
-        for reward_type in ['Sparse', 'Dense', 'Staged', 'ManiSkill']:
+        for reward_type in ['Sparse', 'Dense', 'Staged', 'ManiSkill', 'Shaped', 'LiftRamp']:
             initial_qpos = {
                 'robot0:slide0': 0.405,
                 'robot0:slide1': 0.48,

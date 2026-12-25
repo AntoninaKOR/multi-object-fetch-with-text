@@ -25,6 +25,98 @@ MESH_DIR = Path(__file__).resolve().parent / "assets" / "meshes"
 # Model geom/site group that the default render options hide (groups 0-2 are shown).
 HIDDEN_GROUP = 3
 
+# Stages of the Stack tasks' Shaped reward (see shaped_stack_reward).
+SHAPED_PLACED = 1.0
+SHAPED_RELEASED = 0.9
+SHAPED_REACH = 0.15  # Most for reaching the block.
+SHAPED_GRASPED = 0.25  # Grasped, then up to SHAPED_LIFT + SHAPED_CARRY + SHAPED_SEAT more.
+SHAPED_LIFT = 0.1
+SHAPED_CARRY = 0.15
+SHAPED_SEAT = 0.1
+SHAPED_OVER_TOLERANCE = 0.01  # m: a released block this far below the stacked height, over the top face, still counts.
+SHAPED_OVER_LIFT = 0.8  # ... if it is also this high (a fraction of the stacked height): not on a knocked-over base.
+
+# Stages of the Stack tasks' LiftRamp reward (see lift_ramp_stack_reward); placed and released as in Shaped.
+LIFT_RAMP_REACH = 0.1  # Most for reaching the block.
+LIFT_RAMP_GRASPED = 0.15  # Grasped on the table, then up to LIFT_RAMP_LIFT + LIFT_RAMP_CARRY + LIFT_RAMP_SEAT more.
+LIFT_RAMP_LIFT = 0.25  # Paid over the first LIFT_RAMP_HEIGHT of lift.
+LIFT_RAMP_HEIGHT = 0.03  # m
+LIFT_RAMP_CARRY = 0.1
+LIFT_RAMP_SEAT = 0.1
+
+
+def shaped_stack_reward(placed: bool, released_on_base: bool, grasped: bool, grip_dist: float, lift: float,
+                        xy_dist: float, height: float, carry_range: float, centre_radius: float) -> float:
+    """The Stack tasks' Shaped reward: every stage pays more than the one before, and within the grasped stage every
+    centimetre of lift and of carry toward the base pays.
+
+    placed: 1. released_on_base (on the base, touching it, not grasped, not yet still): 0.9.
+    Carried (grasped, or released over the base's top face, at most SHAPED_OVER_TOLERANCE below the stacked position
+    and at least SHAPED_OVER_LIFT high, e.g. falling onto it, so letting go never pays less than holding):
+        0.25 + 0.1 * lift + 0.15 * lift**2 * near + 0.1 * lift * centred * lowered, at most 0.6, where
+        lift: the block's height above the table as a fraction of the stacked height (clipped to [0, 1]), so dragging
+            it along the table earns no carry credit, and carrying it low (into the side of a tower) earns little;
+        near = 1 - xy_dist / carry_range: the horizontal distance to the base's centre (clipped);
+        centred = 1 - xy_dist / centre_radius (clipped): highest where a release leaves the block on the base, 0
+            where it would tip off;
+        lowered = 1 - tanh(10 * height), height above the stacked position (clipped at 0).
+    Otherwise: up to 0.15 for reaching, 0.15 * (1 - tanh(5 * grip_dist)).
+    A held block earns at most 0.6, so releasing it on the base pays 0.3 more.
+    """
+    _check_ranges(carry_range, centre_radius)
+    if placed:
+        return SHAPED_PLACED
+    if released_on_base and not grasped:
+        return SHAPED_RELEASED
+    carry = _carry_terms(grasped, lift, xy_dist, height, carry_range, centre_radius)
+    if carry is None:
+        return float(SHAPED_REACH * (1 - np.tanh(5 * max(grip_dist, 0.0))))
+    lift, near, centred, lowered = carry
+    return SHAPED_GRASPED + lift * (SHAPED_LIFT + SHAPED_CARRY * lift * near + SHAPED_SEAT * centred * lowered)
+
+
+def lift_ramp_stack_reward(placed: bool, released_on_base: bool, grasped: bool, grip_dist: float, lift: float,
+                           lift_height: float, xy_dist: float, height: float, carry_range: float,
+                           centre_radius: float) -> float:
+    """The Stack tasks' LiftRamp reward: shaped_stack_reward's stages and terms, but grasping the block on the table
+    pays little and its first 3 cm of lift pay most, so a grasped block is worth lifting.
+
+    placed: 1. released_on_base: 0.9. Carried (as in shaped_stack_reward: grasped, or released over the base's top face):
+        0.15 + 0.25 * ramp + 0.1 * lift**2 * near + 0.1 * lift * centred * lowered, at most 0.6, where
+        ramp = lift_height / 0.03 m (clipped to [0, 1]), lift_height the clearance of the block's lowest point above
+        the table in metres, whatever the tower's height (a block tipped onto an edge on the table has none); lift, near, centred and lowered as in shaped_stack_reward
+        (near is linear in the distance: carrying pays the same per centimetre far from the base as near it).
+    Otherwise: up to 0.1 for reaching, 0.1 * (1 - tanh(5 * grip_dist)).
+    """
+    _check_ranges(carry_range, centre_radius)
+    if placed:
+        return SHAPED_PLACED
+    if released_on_base and not grasped:
+        return SHAPED_RELEASED
+    carry = _carry_terms(grasped, lift, xy_dist, height, carry_range, centre_radius)
+    if carry is None:
+        return float(LIFT_RAMP_REACH * (1 - np.tanh(5 * max(grip_dist, 0.0))))
+    lift, near, centred, lowered = carry
+    ramp = float(np.clip(lift_height / LIFT_RAMP_HEIGHT, 0.0, 1.0))
+    return LIFT_RAMP_GRASPED + LIFT_RAMP_LIFT * ramp + lift * (LIFT_RAMP_CARRY * lift * near
+                                                             + LIFT_RAMP_SEAT * centred * lowered)
+
+
+def _check_ranges(carry_range: float, centre_radius: float) -> None:
+    if not (carry_range > 0 and centre_radius > 0):
+        raise ValueError(f"carry_range and centre_radius must be positive, got {carry_range}, {centre_radius}")
+
+
+def _carry_terms(grasped: bool, lift: float, xy_dist: float, height: float, carry_range: float,
+                 centre_radius: float) -> Optional[Tuple[float, float, float, float]]:
+    """shaped_stack_reward's clipped (lift, near, centred, lowered) if the block is carried (grasped, or released over
+    the base's top face, high enough); None if not."""
+    over_base = xy_dist < centre_radius and height > -SHAPED_OVER_TOLERANCE and lift >= SHAPED_OVER_LIFT
+    if not (grasped or over_base):
+        return None
+    return (float(np.clip(lift, 0.0, 1.0)), float(np.clip(1 - xy_dist / carry_range, 0.0, 1.0)),
+            float(np.clip(1 - xy_dist / centre_radius, 0.0, 1.0)), float(1 - np.tanh(10 * max(height, 0.0))))
+
 
 def quat_mul(a, b) -> np.ndarray:
     """Hamilton product of (w, x, y, z) quaternions."""
@@ -896,6 +988,10 @@ class StackEnv(ManipulateEnv):
     TOWER_HEIGHTS = {'Onto1': 1, 'Onto1Fixed': 1, 'Onto2': 2, 'Onto2Fixed': 2}
     ON_TOP_TOLERANCE = 0.01  # object0 sits one block height (2 * object_size) above the base, within this.
     TOWER_GRIPPER_CLEARANCE = 0.12  # A tower of 2+ blocks starts at least this far (xy) from the gripper.
+    # Shaped reward: a block released this far (a fraction of object_size) from the base's centre stays on it
+    # (measured with object_size 4.5 cm: along a side it stays up to 4.22 cm and tips off from 4.31 cm; along the
+    # diagonal it stays at 5.4 cm).
+    SHAPED_CENTRE_FRACTION = 0.9
 
     @property
     def tower_height(self):
@@ -1022,6 +1118,10 @@ class StackEnv(ManipulateEnv):
             return self.staged_reward()
         if self.reward_type == 'ManiSkill':
             return self.maniskill_reward()
+        if self.reward_type == 'Shaped':
+            return self.shaped_reward()
+        if self.reward_type == 'LiftRamp':
+            return self.lift_ramp_reward()
         # Dense: 1 once placed; until then at most 0.9, so holding object0 on the base is worth less than letting go.
         if self.success():
             return 1.0
@@ -1054,6 +1154,48 @@ class StackEnv(ManipulateEnv):
             if xy_dist < np.sqrt(2) * self.object_size:
                 reward += 0.1 * (1 - np.tanh(10 * max(height, 0.0)))
         return reward
+
+    def shaped_reward(self):
+        """Reward type Shaped (see shaped_stack_reward), from object0's place relative to the table, the base and the
+        gripper. Lift is a fraction of the stacked height (the tower's height), carry is measured over the workspace's
+        diagonal (2 * sqrt(2) * obj_range) and the top face's safe radius is SHAPED_CENTRE_FRACTION * object_size.
+        Released on the base: on it within the safe radius (a block released nearer the edge tips off), touching it,
+        the tower standing and object0 not grasped (placed also needs it still)."""
+        state = self._shaped_state()
+        del state["lift_height"]
+        return shaped_stack_reward(**state)
+
+    def lift_ramp_reward(self):
+        """Reward type LiftRamp (see lift_ramp_stack_reward): shaped_reward's state, plus the clearance of object0's
+        lowest point above the table in metres."""
+        return lift_ramp_stack_reward(**self._shaped_state())
+
+    def _shaped_state(self):
+        """The arguments of lift_ramp_stack_reward (shaped_stack_reward's and lift_height), read from the simulation."""
+        state = self.stack_info()
+        object_pos = np.squeeze(self.sim.data.get_site_xpos('object0')).copy()
+        offset = object_pos - np.squeeze(self.sim.data.get_site_xpos(self.base_name)).copy()
+        grip_pos = np.squeeze(self.sim.data.get_site_xpos('robot0:grip')).copy()
+        xy_dist = float(np.linalg.norm(offset[:2]))
+        centre_radius = self.SHAPED_CENTRE_FRACTION * self.object_size
+        model, data = self.sim.model, self.sim.data
+        obj = model.geom_name2id('object0')
+        size = model.geom_size[obj]
+        # The lowest point's height minus its height when the block rests flat on the table.
+        lowest = data.geom_xpos[obj][2] - self._half_extent(size, data.geom_xmat[obj], np.array([0.0, 0.0, 1.0]))
+        return dict(
+            placed=state["placed"],
+            released_on_base=(state["on_base"] and xy_dist < centre_radius and state["base_resting"]
+                              and not state["grasped"] and self.base_name in self._object0_contacts()),
+            grasped=state["grasped"],
+            grip_dist=float(np.linalg.norm(object_pos - grip_pos)),
+            lift=float((object_pos[2] - self.height_offset) / (2 * self.object_size * self.tower_height)),
+            lift_height=float(lowest - (self.height_offset - size[2])),
+            xy_dist=xy_dist,
+            height=float(offset[2] - 2 * self.object_size),
+            carry_range=2 * np.sqrt(2) * self.obj_range,
+            centre_radius=centre_radius,
+        )
 
     FINGER_JOINTS = ('robot0:l_gripper_finger_joint', 'robot0:r_gripper_finger_joint')
 

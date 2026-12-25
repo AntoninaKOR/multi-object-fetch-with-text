@@ -10,5 +10,6 @@ class MOFParser(argparse.ArgumentParser):
         self.add_argument("--num_distractors", type=int, default=2,
                           help="The number of distractors in the environment: 0 to 4, at least 2 for Odd "
                                "and 4 for OddGroups.")
-        self.add_argument("--reward_type", type=str, choices=["Sparse", "Dense", "Staged", "ManiSkill"], default="Dense",
-                          help="Staged, ManiSkill (Stack only): stepped dense rewards, see StackEnv.")
+        self.add_argument("--reward_type", type=str, default="Dense",
+                          choices=["Sparse", "Dense", "Staged", "ManiSkill", "Shaped", "LiftRamp"],
+                          help="Staged, ManiSkill, Shaped, LiftRamp (Stack only): dense rewards, see StackEnv.")

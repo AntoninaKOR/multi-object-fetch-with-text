@@ -95,7 +95,7 @@ The following arguments are used to configure the environments and can be tested
 - `task`: `Red`, `Reddest`, `Odd`, `OddGroups`, `Multicolor` or `MulticolorShape` (Reach only); for `Stack`,
   `Onto1`, `Onto1Fixed`, `Onto2` or `Onto2Fixed`.
 - `num_distractors`: the number of distractor targets or blocks, 0 to 4 (at least 2 for `Odd` and 4 for `OddGroups`).
-- `reward_type`: `Sparse` or `Dense`; for `Stack` also `Staged` or `ManiSkill`.
+- `reward_type`: `Sparse` or `Dense`; for `Stack` also `Staged`, `ManiSkill`, `Shaped` or `LiftRamp`.
 - `no_language`: do not stream the instruction (see below).
 - `repeat_task_every`: stream the instruction again this many steps after the previous stream ended (20).
 - `no_viz`: do not draw the instruction on the frame.
@@ -167,6 +167,22 @@ tower block falls off the table (a distractor falling off does not end it).
 - `ManiSkill`: ManiSkill StackCube-v1's normalized dense reward, `compute_dense_reward / 8`: reach
   `2(1 - tanh(5g))`, grasped `4 + (1 - tanh(5d))`, on the base `6 + (ungrasp + static) / 2` (finger opening
   fraction, `1 - tanh(10 v + w)`), placed 8; grasp, on-base and success use this env's definitions.
+- `Shaped`: a dense reward that pays for every bit of progress and makes letting go on the base worth more than
+  holding: reach the block `0.15(1 - tanh(5g))`; grasped `0.25 + 0.1 l + 0.15 l² n + 0.1 l c w`, at most 0.6;
+  released on the base 0.9; placed 1. Here
+  - l is the block's height above its resting height on the table, as a fraction of the stacking height;
+  - n is `1 - xy / 0.42 m`, nearness to the base's centre;
+  - c is `1 - xy / (0.9 * half block size)`, centring over the part of the top face where a released block stays
+    (l, n and c are clipped to [0, 1]);
+  - w is `1 - tanh(10 h)`, h the height above the stacked position, clipped at 0.
+
+  Released on the base means touching it over that part of the top face, with the tower standing. A released block
+  that is still falling onto it (at most 1 cm below the stacked position and at least 0.8 of the stacking height up)
+  keeps the grasped value.
+- `LiftRamp`: Shaped's stages, but grasping the block on the table pays little and clearing the table pays most, so
+  a grasped block is worth lifting: reach `0.1(1 - tanh(5g))`; grasped `0.15 + 0.25 r + 0.1 l² n + 0.1 l c w`, at
+  most 0.6; released and placed as in Shaped. l, n, c and w are as in Shaped; r is the clearance of the block's
+  lowest point above the table over 3 cm, clipped to [0, 1], so a block tipped onto an edge on the table earns none.
 
 ```
 python examples/run.py --policy user --task Onto1Fixed --num_distractors 2 --environment Stack
