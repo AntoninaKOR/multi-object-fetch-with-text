@@ -624,7 +624,7 @@ def multishape_objects(env):
 def test_shape_scene(num_distractors):
     env = make(SHAPE.format(num_distractors))
     target_shapes = set()
-    for _ in range(40):
+    for _ in range(80):
         env.reset()
         objects = multishape_objects(env)
         color, shape = objects[0][:2]
@@ -726,7 +726,7 @@ def test_cubes_are_twisted():
 def test_other_reach_tasks_have_no_mesh_shapes():
     env = make('ReachMulticolor_2Distractors_Dense-v1')
     env.reset()
-    assert env.mesh_shapes == {} and env.sim.model.nmesh == make(SHAPE.format(2)).sim.model.nmesh - 3
+    assert env.mesh_shapes == {} and env.sim.model.nmesh == make(SHAPE.format(2)).sim.model.nmesh - len(MESH_SHAPE_NAMES)
 
 
 HELDOUT = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(sh)) for c, sh in MULTICOLORSHAPE_HELDOUT}
@@ -841,7 +841,7 @@ def test_push_shape_scene(num_distractors):
     env = make(PUSH_SHAPE.format(num_distractors))
     assert env.spec.max_episode_steps == 200
     target_shapes = set()
-    for _ in range(30):
+    for _ in range(80):
         env.reset()
         pairs = push_shape_objects(env)
         color, shape = pairs[0]
@@ -869,13 +869,19 @@ def test_push_shape_masses():
     assert mass['cube'] == pytest.approx(2)
     assert mass['sphere'] == pytest.approx(2 * np.pi / 6, rel=1e-3)
     assert mass['moon'] < mass['star'] < mass['pentagon'] < mass['cube']
+    # The circle collides as a 64-gon prism of the full thickness (2 x 0.858), the block as a 2 x 2 x 2 cube.
+    assert mass['circle'] == pytest.approx(2 * 32 * np.sin(2 * np.pi / 64) * 1.716 / 8, rel=1e-3)
+    assert mass['triangle'] < mass['pentagon'] < mass['circle'] < mass['cube']
 
 
 def test_other_tasks_keep_plain_blocks():
     env = make('PushMulticolor_2Distractors_Dense-v1')
     env.reset()
     m = env.sim.model
-    assert env.object_shapes == {} and m.nmesh == make(PUSH_SHAPE.format(2)).sim.model.nmesh - 3 - 4 - 5 - 1
+    shape_env = make(PUSH_SHAPE.format(2))
+    # A visual mesh and the convex pieces of each mesh shape.
+    shape_meshes = sum(1 + len(pieces) for _, pieces in shape_env.shape_objects.values())
+    assert env.object_shapes == {} and m.nmesh == shape_env.sim.model.nmesh - shape_meshes
     for name in env.object_names:
         assert np.allclose(m.geom_solref[m.geom_name2id(name)], DEFAULT_SOLREF)
 
@@ -992,16 +998,17 @@ def test_shape_level_split(split, same_color, same_shape):
 
 
 def test_shape_level_train_restricts_targets():
-    # A training target with c same-color distractors needs c + 1 training shapes of its color. With 5 shapes the
-    # colors held out for 2 shapes have only 3, so C3 _Train targets only the other colors and C4 _Train has none.
+    # A training target with c same-color distractors needs c + 1 training shapes of its color. With 7 shapes every
+    # color has at most 2 held out, so even 4 same-color distractors leave every training pair as a target.
     held_per_color = {c: sum(1 for hc, _ in HELDOUT if hc == c) for c in range(len(COLOR_NAMES))}
-    env = make(LEVEL.format('Reach', 3, 0, 4, '_Train'))
+    assert len(MULTISHAPE_NAMES) - max(held_per_color.values()) >= 5
+    env = make(LEVEL.format('Reach', 4, 0, 4, '_Train'))
     train = {(c, sh) for c in range(len(COLOR_NAMES)) for sh in range(len(MULTISHAPE_NAMES))} - HELDOUT
-    assert set(env.target_pairs) == {(c, sh) for c, sh in train
-                                     if len(MULTISHAPE_NAMES) - held_per_color[c] >= 4}
-    assert set(env.target_pairs) != train
+    assert set(env.target_pairs) == train
+    # Fewer than 1 + same_color training shapes per color leave no target.
     with pytest.raises(ValueError, match='No target'):
-        gym.make(LEVEL.format('Reach', 4, 0, 4, '_Train'))
+        gym.make(LEVEL.format('Reach', 4, 0, 4, '_Train'),
+                 heldout_pairs=[(c, sh) for c in COLOR_NAMES for sh in MULTISHAPE_NAMES[:3]])
 
 
 @pytest.mark.parametrize('same_color,same_shape', [(2, 1), (0, 2)])
