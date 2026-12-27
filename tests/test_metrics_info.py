@@ -91,8 +91,13 @@ def check_step(info):
         env_cls = multi_object_fetch.env.ManipulateEnv
         contacts = set(info['object_contacts'])
         assert info['grasped'] == (FINGERS.issubset(contacts) and info['between_fingers'])
-        assert info['between_fingers'] == (abs(info['finger_gap'] - info['object_width']) < env_cls.GRASP_GAP_TOLERANCE
-                                           and abs(info['grasp_center_offset']) < env_cls.GRASP_CENTER_TOLERANCE)
+        fits = (abs(info['finger_gap'] - info['object_width']) < env_cls.GRASP_GAP_TOLERANCE
+                and abs(info['grasp_center_offset']) < env_cls.GRASP_CENTER_TOLERANCE)
+        assert fits or not info['grasped_geometric']
+        if info['target_shape'] == -1:
+            assert info['between_fingers'] == fits
+        else:  # a MulticolorShape object: the contacts decide (test_shape_grasp.py), so both fingers touch it
+            assert info['between_fingers'] == info['grasped']
         assert info['lifted'] == (not (contacts - FINGERS) and info['object_lift'] > env_cls.LIFT_THRESHOLD)
         assert info['held'] == (info['grasped'] and info['lifted'])
         if info['placed']:

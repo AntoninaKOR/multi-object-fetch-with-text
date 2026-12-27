@@ -872,8 +872,13 @@ class ManipulateEnv(MultiObjectFetchEnv):
     FINGERS = ('robot0:l_gripper_finger_link', 'robot0:r_gripper_finger_link')
     LIFT_THRESHOLD = 0.01  # Touching nothing but the fingers and this far above its resting height.
     NEEDS_LIFT_HEIGHT = 0.05  # Goals at least this high cannot be reached by pushing (= SUCCESS_THRESHOLD).
+    # The next two decide grasped for plain blocks, and grasped_geometric for every object.
     GRASP_GAP_TOLERANCE = 0.005  # Finger gap may differ this much from the object width (soft contacts).
     GRASP_CENTER_TOLERANCE = 0.01  # Middle of the object this close to the midpoint between the fingers.
+    # MulticolorShape: how far the fingers press from opposite sides, minus the cosine between their contact normals.
+    # Objects carried near their middle have 0.2 to 1; a corner wedged between the closed fingers has 0 (a cube's) or
+    # less.
+    GRASP_OPPOSITION = 0.1
     PLACED_SPEED = 0.01  # A placed object moves slower than this (m/s).
     NUM_TASK_OBJECTS = 1  # Blocks the task needs (object0, ...); the distractors come after them.
     # MulticolorShape objects lie flat on the table with a random turn about the vertical: any for the mesh shapes,
@@ -1160,10 +1165,15 @@ class ManipulateEnv(MultiObjectFetchEnv):
         """Per-step subtask flags for object0.
 
         grasped: both fingers are in contact with object0 (MuJoCo contacts) and object0 is between
-            them: the finger gap equals its width along the closing axis and its center lies on
-            the line between the fingers. Two fingers pressed on one face (pushing) do not count.
-        grasped_geometric: stricter cross-check from geometry only: the gap and center conditions,
-            and the center also lies within the finger pads' extent (rejects edge pinches).
+            them (between_fingers). Two fingers pressed on one face (pushing) do not count.
+        between_fingers: a plain block if the finger gap equals its width along the closing axis and
+            its center lies on the line between the fingers. A MulticolorShape object if the fingers
+            squeeze it (_squeezed_by_fingers), whatever the gap: they sink into a sphere, and reach
+            into the outline of a star, moon or triangle. A corner pushed in between half-open fingers
+            counts too: the same contacts carry a shape by its tip.
+        grasped_geometric: cross-check from geometry only, for every object: the gap and center
+            conditions, and the center also lies within the finger pads' extent (rejects edge
+            pinches). Often false for a held sphere, star, moon or triangle.
         lifted: object0 is above its resting height and touches nothing except the fingers (no
             table, no other block): carried, but also falling or knocked into the air.
         held: grasped and lifted.
@@ -1202,12 +1212,33 @@ class ManipulateEnv(MultiObjectFetchEnv):
         others = geoms[:, ::-1][own]
         return {model.geom_id2name(geom) for geom in set(others.tolist())}
 
+    def _squeezed_by_fingers(self, left, right, axis):
+        """Whether the two finger geoms press on object0 toward each other and from opposite sides. axis: from the
+        right to the left finger. A finger's deepest contact counts: at the seams of a shape's convex pieces there
+        are others, just out of touch, with sideways normals."""
+        model, contact = self.sim.model, self.sim.data.contact
+        geoms = contact.geom  # The two geoms of each contact; its normal points from the first to the second.
+        of_object = model.geom_bodyid[geoms] == model.body_name2id('object0')
+        normals = []
+        for finger, inward in ((left, -axis), (right, axis)):
+            touching = np.flatnonzero(((geoms == finger) & of_object[:, ::-1]).any(axis=1))
+            if not len(touching):
+                return False
+            deepest = touching[np.argmin(contact.dist[touching])]
+            normal = contact.frame[deepest][:3] * (1 if geoms[deepest][0] == finger else -1)
+            if normal @ inward <= 0:
+                return False
+            normals.append(normal)
+        return bool(-normals[0] @ normals[1] > self.GRASP_OPPOSITION)
+
     @staticmethod
     def _half_extent(size, xmat, axis):
         """Half-extent of a box geom along a world axis (accounts for the box's rotation)."""
         return float(np.sum(size * np.abs(xmat.reshape(3, 3).T @ axis)))
 
     def _grasp_geometry(self):
+        """How object0 sits between the fingers (see step_info), from positions and sizes; only between_fingers of a
+        MulticolorShape object comes from the contacts."""
         model, data = self.sim.model, self.sim.data
         left, right = (model.geom_name2id(name) for name in self.FINGERS)
         p_left, p_right = data.geom_xpos[left].copy(), data.geom_xpos[right].copy()
@@ -1230,9 +1261,10 @@ class ManipulateEnv(MultiObjectFetchEnv):
         pad = data.geom_xmat[left].reshape(3, 3)
         closing = int(np.argmax(np.abs(pad.T @ axis)))
         within_pads = all(abs(offset @ pad[:, i]) <= model.geom_size[left][i] for i in range(3) if i != closing)
-        between = abs(gap - width) < self.GRASP_GAP_TOLERANCE and abs(offset @ axis) < self.GRASP_CENTER_TOLERANCE
+        fits = abs(gap - width) < self.GRASP_GAP_TOLERANCE and abs(offset @ axis) < self.GRASP_CENTER_TOLERANCE
+        between = fits if shape is None else self._squeezed_by_fingers(left, right, axis)
         return {"finger_gap": float(gap), "object_width": float(width), "grasp_center_offset": float(offset @ axis),
-                "between_fingers": bool(between), "grasped_geometric": bool(between and within_pads)}
+                "between_fingers": bool(between), "grasped_geometric": bool(fits and within_pads)}
 
 
 class StackEnv(ManipulateEnv):
