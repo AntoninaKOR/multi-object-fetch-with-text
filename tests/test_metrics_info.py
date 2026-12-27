@@ -36,12 +36,25 @@ def move_towards(env, pos, gripper):
 
 
 FINGERS = set(multi_object_fetch.env.ManipulateEnv.FINGERS)
+TARGET, SAME_COLOR, SAME_SHAPE, OTHER = range(4)  # Indices into env.OBJECT_KINDS.
+SELECTION_KEYS = ('nearest_object', 'nearest_kind', 'nearest_dist', 'selected_object', 'selected_kind',
+                  'num_objects_visited')
+OBJECT_KEYS = ('object_colors', 'object_shapes')
 
 
 def check_step(info):
     """Invariants that must hold at every step."""
     assert info['success'] == (info['dist'] < env_threshold())
     assert info['unstable'] is False
+    if 'nearest_object' in info:
+        selected = info['nearest_dist'] < env_threshold()
+        assert info['selected_object'] == (info['nearest_object'] if selected else -1)
+        assert info['selected_kind'] == (info['nearest_kind'] if selected else -1)
+        assert (info['nearest_kind'] == TARGET) == (info['nearest_object'] == 0)
+        assert info['nearest_dist'] <= info['dist']
+        if info['nearest_object'] == 0:
+            assert info['nearest_dist'] == info['dist']
+        assert selected <= info['num_objects_visited'] <= 1 + info['num_distractors']
     if 'lifted' in info:
         env_cls = multi_object_fetch.env.ManipulateEnv
         contacts = set(info['object_contacts'])
@@ -71,6 +84,11 @@ def run_plan(env, plan):
 
 def site(env, name):
     return env.sim.data.get_site_xpos(name).copy()
+
+
+def reach_object_names(env):
+    """The sites of target0, then each distractor (not from the env, whose order the tests check)."""
+    return ['target0'] + [f'distractor{i}' for i in range(env.num_distractors)]
 
 
 def set_object(env, name, pos=None, yaw=None):
@@ -278,10 +296,12 @@ def test_dropped_block_is_lifted_but_not_held():
     assert not infos[-1]['lifted']  # back on the table
 
 
-@pytest.mark.parametrize('name', ['ReachMulticolor_2Distractors_Dense-v1', 'PickMulticolor_2Distractors_Dense-v1'])
+@pytest.mark.parametrize('name', ['ReachMulticolor_2Distractors_Dense-v1', 'ReachMulticolorShape_2Distractors_Dense-v1',
+                                  'PickMulticolor_2Distractors_Dense-v1'])
 def test_unstable_step(name, monkeypatch):
     env = make(name)
     env.reset()
+    pairs = [o[:2] for o in multishape_objects(env)] if 'Shape' in name else []
     env.step(env.action_space.sample())
 
     def explode(self, action):
@@ -291,11 +311,13 @@ def test_unstable_step(name, monkeypatch):
     _, reward, done, info = env.step(env.action_space.sample())
     assert done and reward == 0.0
     assert info['success'] is False and info['unstable'] is True
-    for key in ('dist', 'object_lift', 'grip_object_dist', 'lifted', 'held', 'grasped', 'placed'):
+    for key in ('dist', 'object_lift', 'grip_object_dist', 'lifted', 'held', 'grasped', 'placed') + SELECTION_KEYS:
         assert key not in info
     assert info['num_distractors'] == 2
     assert 0 <= info['target_color'] < len(COLOR_NAMES)
     assert ('goal_height' in info) == name.startswith('Pick')
+    if name.startswith('Reach'):  # the objects of the episode are still known
+        assert list(zip(info['object_colors'], info['object_shapes'])) == pairs
 
 
 def test_nan_state_is_unstable():
@@ -568,7 +590,7 @@ SHAPE = 'ReachMulticolorShape_{}Distractors_Dense-v1'
 def site_objects(env):
     """(color index, shape index, position, bounding radius) of target0, then each distractor."""
     objects = []
-    for name in ['target0'] + [f'distractor{i}' for i in range(env.num_distractors)]:
+    for name in reach_object_names(env):
         site_id = env.sim.model.site_name2id(name)
         color = int(np.argmin(np.abs(env.colors - env.sim.model.site_rgba[site_id][:3]).sum(1)))
         shape = env.shape_geoms.index(int(env.sim.model.site_type[site_id]))
@@ -600,7 +622,7 @@ def multishape_objects(env):
     """
     m = env.sim.model
     objects = []
-    for name in ['target0'] + [f'distractor{i}' for i in range(env.num_distractors)]:
+    for name in reach_object_names(env):
         site_id = m.site_name2id(name)
         geoms = {shape: m.geom_name2id(f'{name}:{shape}') for shape in MESH_SHAPE_NAMES}
         shown = [shape for shape, g in geoms.items() if m.geom_rgba[g][3] == 1 and m.geom_group[g] == 0]
@@ -680,7 +702,7 @@ def test_shape_scripted_success():
         for _ in range(episode_length('Reach')):
             _, _, _, info = env.step(move_towards(env, site(env, 'target0'), 0.0))
             check_step(info)
-        assert info['success']
+        assert info['success'] and (info['selected_object'], info['selected_kind']) == (0, TARGET)
 
 
 def test_mesh_shapes_are_twisted_but_still_face_the_camera():
@@ -1030,3 +1052,171 @@ def test_shape_level_errors():
         gym.make(SHAPE.format(2), same_color=2, same_shape=1)
     with pytest.raises(ValueError, match='only supported by MulticolorShape'):
         gym.make('ReachMulticolor_2Distractors_Dense-v1', same_color=1, same_shape=0)
+
+
+def move_object(env, index, pos):
+    """Put a Reach object (0: the target) at a world position, as _reset_sim places it."""
+    if index == 0:
+        env.goal = np.array(pos)
+    else:
+        model, data = env.sim.model, env.sim.data
+        site_id = model.site_name2id(reach_object_names(env)[index])
+        model.site_pos[site_id] = pos - (data.site_xpos - model.site_pos)[0]
+    env._render_callback()  # moves the target's site and the mesh shapes, and updates the positions
+
+
+def place(env, offsets):
+    """Move the objects to {index: offset from the gripper} and all others out of reach; the info after one step."""
+    grip = site(env, 'robot0:grip')
+    for i in range(1 + env.num_distractors):
+        move_object(env, i, grip + offsets.get(i, (0, 1 + 0.2 * i, 0)))
+    _, _, _, info = env.step(np.zeros(4))
+    assert np.linalg.norm(site(env, 'robot0:grip') - grip) < 0.005  # the gripper stays where the objects were put
+    check_step(info)
+    return info
+
+
+def object_kind(pairs, index):
+    """Relation to the target pairs[0] of object index, from the (color, shape) pairs read from the model."""
+    if index == 0:
+        return TARGET
+    (color, shape), (c, s) = pairs[0], pairs[index]
+    assert (c, s) != (color, shape)
+    return SAME_COLOR if c == color else SAME_SHAPE if s == shape else OTHER
+
+
+def test_object_kinds():
+    assert multi_object_fetch.env.OBJECT_KINDS == ('target', 'same_color', 'same_shape', 'other')
+
+
+@pytest.mark.parametrize('distances, expected', [
+    ([0.3, 0.1, 0.2], (1, -1)),  # nothing within the threshold
+    ([0.3, 0.04, 0.2], (1, 1)),
+    ([0.04, 0.02], (1, 1)),  # both within it: the nearer one, even if the other is the target
+    ([0.05], (0, -1)),  # exactly at the threshold: not selected, as for success
+    ([np.nextafter(0.05, 0)], (0, 0)),
+    ([0.2, 0.03, 0.03], (1, 1)),  # ties go to the lower index
+    ([0.03, 0.03], (0, 0)),  # so to the target first
+    ([0.0, 0.0], (0, 0)),
+])
+def test_select_object(distances, expected):
+    result = multi_object_fetch.env.select_object(distances, 0.05)
+    assert result == expected and all(type(index) is int for index in result)
+
+
+@pytest.mark.parametrize('name', ['ReachRed_2Distractors_Dense-v1', 'ReachReddest_1Distractors_Dense-v1',
+                                  'ReachOdd_2Distractors_Dense-v1', 'ReachOddGroups_4Distractors_Sparse-v1',
+                                  'ReachMulticolor_0Distractors_Dense-v1', 'ReachMulticolor_2Distractors_Sparse-v1',
+                                  'ReachMulticolorShape_0Distractors_Dense-v1',
+                                  'ReachMulticolorShape_4Distractors_Sparse-v1',
+                                  'ReachMulticolorShapeC1S1_2Distractors_Dense_Val-v1'])
+def test_selection_keys_and_types(name):
+    env = make(name)
+    env.reset()
+    _, _, _, info = env.step(np.zeros(4))
+    for key in SELECTION_KEYS:  # plain Python types, so that info can be written as JSON
+        assert type(info[key]) is (float if key == 'nearest_dist' else int), key
+    for key in OBJECT_KEYS:
+        assert type(info[key]) is list and all(type(value) is int for value in info[key]), key
+        assert len(info[key]) == (1 + env.num_distractors if 'Shape' in name else 0), key
+    check_step(info)
+
+
+@pytest.mark.parametrize('name', ['PushMulticolor_2Distractors_Dense-v1', 'PushMulticolorShape_2Distractors_Dense-v1',
+                                  'PickMulticolor_2Distractors_Dense-v1', 'StackOnto1_2Distractors_Dense-v1'])
+def test_selection_is_reported_in_reach_only(name):
+    env = make(name)
+    env.reset()
+    _, _, _, info = env.step(np.zeros(4))
+    assert not set(info) & {*SELECTION_KEYS, *OBJECT_KEYS}
+
+
+def test_reaching_a_distractor_reports_its_relation_to_the_target():
+    env = make(LEVEL.format('Reach', 1, 1, 3, ''))
+    kinds, shapes = set(), set()
+    for _ in range(15):
+        env.reset()
+        pairs = [o[:2] for o in multishape_objects(env)]
+        for i in range(1, 4):
+            info = run_plan(env, [(site(env, reach_object_names(env)[i]), 0.0, episode_length('Reach'))])[-1]
+            assert not info['success']
+            assert (info['selected_object'], info['selected_kind']) == (i, object_kind(pairs, i))
+            kinds.add(info['selected_kind'])
+            shapes.add(pairs[i][1])
+        assert info['num_objects_visited'] >= 3
+    assert kinds == {SAME_COLOR, SAME_SHAPE, OTHER} and shapes == set(range(len(MULTISHAPE_NAMES)))
+
+
+def test_nothing_is_selected_away_from_the_objects():
+    env = make(SHAPE.format(3))
+    env.reset()
+    pairs = [o[:2] for o in multishape_objects(env)]
+    for i in range(4):
+        info = place(env, {i: (0, 0.1, 0)})
+        assert (info['selected_object'], info['selected_kind'], info['num_objects_visited']) == (-1, -1, 0)
+        assert (info['nearest_object'], info['nearest_kind']) == (i, object_kind(pairs, i))
+        assert info['nearest_dist'] == pytest.approx(0.1, abs=0.005)
+
+
+def test_nearer_of_two_objects_is_selected():
+    env = make(SHAPE.format(2))
+    env.reset()
+    pairs = [o[:2] for o in multishape_objects(env)]
+    info = place(env, {0: (0.03, 0, 0), 2: (-0.015, 0, 0)})
+    assert info['success']  # the target is within the threshold too, but the gripper is at the distractor
+    assert (info['selected_object'], info['selected_kind']) == (2, object_kind(pairs, 2))
+    assert info['num_objects_visited'] == 1  # passing near the target does not count as a visit
+    info = place(env, {0: (0.015, 0, 0), 2: (-0.03, 0, 0)})
+    assert info['success'] and (info['selected_object'], info['selected_kind']) == (0, TARGET)
+
+
+def test_visited_objects_are_counted_once_per_episode():
+    env = make(SHAPE.format(2))
+    for _ in range(2):  # the count starts again in every episode
+        env.reset()
+        visits = [place(env, {i: (0, 0, 0)})['num_objects_visited'] for i in (-1, 1, 1, -1, 0, 1, -1, 2, -1)]
+        assert visits == [0, 1, 1, 1, 2, 2, 2, 3, 3]  # -1: away from every object
+
+
+def test_step_info_does_not_change_the_state():
+    env = make(SHAPE.format(2))
+    env.reset()
+    info = place(env, {1: (0, 0, 0)})
+    for _ in range(2):
+        step_info = env.step_info()
+        assert step_info == {key: info[key] for key in step_info} and set(SELECTION_KEYS) <= set(step_info)
+
+
+@pytest.mark.parametrize('name', [SHAPE.format(4), 'ReachMulticolorShapeC1S2_4Distractors_Dense_Train-v1',
+                                  'ReachMulticolorShape_0Distractors_Dense_Val-v1'])
+def test_object_colors_and_shapes(name):
+    env = make(name)
+    env.action_space.seed(0)
+    for _ in range(20):
+        env.reset()
+        pairs = [o[:2] for o in multishape_objects(env)]
+        for _ in range(3):
+            _, _, _, info = env.step(env.action_space.sample())
+            assert list(zip(info['object_colors'], info['object_shapes'])) == pairs
+            assert pairs[0] == (info['target_color'], info['target_shape'])
+            assert level_counts(pairs)[:2] == (info['same_color_distractors'], info['same_shape_distractors'])
+            info['object_colors'].clear()  # the caller's copy: later steps are not affected
+
+
+@pytest.mark.parametrize('name', ['ReachMulticolor_2Distractors_Dense-v1', 'ReachOdd_2Distractors_Dense-v1'])
+def test_other_reach_tasks_only_tell_the_target_from_the_others(name):
+    env = make(name)
+    env.reset()
+    for i, kind in enumerate([TARGET, OTHER, OTHER]):
+        info = place(env, {i: (0, 0, 0)})
+        assert (info['selected_object'], info['selected_kind']) == (i, kind)
+        assert info['object_colors'] == info['object_shapes'] == []
+
+
+def test_selection_passes_through_the_language_wrapper():
+    env = LanguageWrapper(make(SHAPE.format(2)))
+    env.reset()
+    _, _, _, info = env.step(np.zeros(4))
+    expected = {**env.unwrapped.step_info(), **env.unwrapped.episode_info()}
+    assert {*SELECTION_KEYS, *OBJECT_KEYS} <= set(expected)
+    assert {key: info[key] for key in expected} == expected

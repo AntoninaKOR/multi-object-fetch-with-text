@@ -29,6 +29,16 @@ FILL_DIR = PIECES_DIR / "fill"
 # Model geom/site group that the default render options hide (groups 0-2 are shown).
 HIDDEN_GROUP = 3
 GEOM_SPHERE, GEOM_BOX = int(mujoco.mjtGeom.mjGEOM_SPHERE), int(mujoco.mjtGeom.mjGEOM_BOX)
+# Relation of an object to the target; `nearest_kind` and `selected_kind` in `info` index it. Only MulticolorShape
+# tells the distractors apart; in the other tasks they are all "other".
+OBJECT_KINDS = ("target", "same_color", "same_shape", "other")
+
+
+def select_object(distances: Sequence[float], threshold: float) -> Tuple[int, int]:
+    """Index of the nearest object (the first of equally near ones), and the same index if it is closer than the
+    threshold, else -1."""
+    nearest = int(np.argmin(distances))
+    return nearest, nearest if distances[nearest] < threshold else -1
 
 
 def quat_mul(a, b) -> np.ndarray:
@@ -277,6 +287,19 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         neither = [(c, s) for c, s in self.object_pairs if c != color and s != shape]
         return same_color, same_shape, neither
 
+    def _object_kind(self, index: int) -> int:
+        """OBJECT_KINDS index of an object (0: the target, 1, ...: the distractors)."""
+        kind = "other"
+        if index == 0:
+            kind = "target"
+        elif self.episode_objects:
+            color, shape = self.episode_objects[index]
+            if color == self.target_color:
+                kind = "same_color"
+            elif shape == self.target_shape:
+                kind = "same_shape"
+        return OBJECT_KINDS.index(kind)
+
     def _sample_shape_objects(self, num_distractors: int):
         """MulticolorShape: (color index, MULTISHAPE_NAMES index) of the target, then of each distractor; sets the
         episode's target color, shape and instruction. Every object gets a distinct pair, so the instruction always
@@ -316,6 +339,7 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
                 objects.append(unused[int(k)])
 
         self.target_color, self.target_shape = color, shape
+        self.episode_objects = objects
         # As sampled (with same_color=None the counts vary between episodes), for breaking results down by level.
         self.same_color_distractors = sum(1 for c, s in objects[1:] if c == color)
         self.same_shape_distractors = sum(1 for c, s in objects[1:] if s == shape)
@@ -404,6 +428,8 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         # MulticolorShape: distractors with the target's color (other shape) / shape (other color); -1 otherwise.
         self.same_color_distractors = -1
         self.same_shape_distractors = -1
+        # MulticolorShape: (color index, MULTISHAPE_NAMES index) of the target, then of each distractor.
+        self.episode_objects = []
 
         if self.randomize_table_color:
             table_color = np.random.uniform(0, 1, size=3)
@@ -439,6 +465,8 @@ class ReachEnv(MultiObjectFetchEnv):
             environment=environment, task=task,
         )
         self.num_distractors = num_distractors
+        # Sites of the target and the distractors, in the order of the object indices in `info`.
+        self.object_names = ['target0'] + [f'distractor{i}' for i in range(num_distractors)]
         self._init_shape_pairs(split, heldout_pairs, same_color, same_shape)
         self.width = width
         self.height = height
@@ -496,6 +524,7 @@ class ReachEnv(MultiObjectFetchEnv):
 
     def _reset_sim(self):
         super()._reset_sim()
+        self.visited_objects = set()  # Objects selected so far this episode (see step_info).
 
         if self.task == 'Odd':
             colors = self.np_random.choice(range(len(self.colors)), size=2, replace=False)
@@ -561,8 +590,7 @@ class ReachEnv(MultiObjectFetchEnv):
             objects = self._sample_shape_objects(self.num_distractors)
             # Primitive shapes are drawn by the site; mesh shapes by the site's mesh geom, with the site hidden.
             self.mesh_shapes = {}
-            site_names = ['target0'] + [f'distractor{i}' for i in range(self.num_distractors)]
-            for name, (c, s) in zip(site_names, objects):
+            for name, (c, s) in zip(self.object_names, objects):
                 site_id = self.sim.model.site_name2id(name)
                 is_mesh = s >= len(SHAPE_NAMES)
                 self.sim.model.site_rgba[site_id] = (*self.colors[c], 0 if is_mesh else 1)
@@ -621,7 +649,7 @@ class ReachEnv(MultiObjectFetchEnv):
         super()._render_callback()
         if self.task == 'MulticolorShape':
             # Mesh shapes follow their sites (both are placed relative to floor0).
-            for name in ['target0'] + [f'distractor{i}' for i in range(self.num_distractors)]:
+            for name in self.object_names:
                 body_id = self.sim.model.body_name2id(f'{name}:shapes')
                 self.sim.model.body_pos[body_id] = self.sim.model.site_pos[self.sim.model.site_name2id(name)]
             self.sim.forward()
@@ -647,6 +675,36 @@ class ReachEnv(MultiObjectFetchEnv):
     def goal_distance(self):
         grip_pos = self.sim.data.get_site_xpos('robot0:grip')
         return np.linalg.norm(grip_pos.copy() - self.sim.data.get_site_xpos(f'target0').copy())
+
+    def episode_info(self):
+        info = super().episode_info()
+        info["object_colors"] = [c for c, _ in self.episode_objects]
+        info["object_shapes"] = [s for _, s in self.episode_objects]
+        return info
+
+    def step_info(self):
+        """Which object the gripper is at, by index (0: the target, 1, ...: the distractors).
+
+        nearest_object, nearest_kind, nearest_dist: the object nearest to the gripper, its relation to the target
+            (an OBJECT_KINDS index) and its distance.
+        selected_object, selected_kind: the same if it is within SUCCESS_THRESHOLD, else -1. A distractor can be
+            selected during success, if it is even nearer than the target.
+        num_objects_visited: how many different objects have been selected so far this episode, counting those the
+            gripper only passes or starts at (objects are placed without regard to the gripper).
+        """
+        info = super().step_info()
+        grip_pos = self.sim.data.get_site_xpos('robot0:grip')
+        distances = [np.linalg.norm(grip_pos - self.sim.data.get_site_xpos(name)) for name in self.object_names]
+        nearest, selected = select_object(distances, self.SUCCESS_THRESHOLD)
+        if selected >= 0:
+            self.visited_objects.add(selected)
+        info["nearest_object"] = nearest
+        info["nearest_kind"] = self._object_kind(nearest)
+        info["nearest_dist"] = float(distances[nearest])
+        info["selected_object"] = selected
+        info["selected_kind"] = info["nearest_kind"] if selected >= 0 else -1
+        info["num_objects_visited"] = len(self.visited_objects)
+        return info
 
 
 class ManipulateEnv(MultiObjectFetchEnv):

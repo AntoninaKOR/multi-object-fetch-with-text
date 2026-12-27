@@ -57,6 +57,17 @@ and chamfered edges, centered on the shape's own center rather than its bounding
 python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Reach
 ```
 
+In every Reach task `info` also tells which object the gripper is at, so that a failure can be put down to the wrong
+color, the wrong shape or no choice at all. Objects are numbered from the target (0) through the distractors (1, ...).
+`nearest_object` is the one nearest to the gripper, at `nearest_dist`; `selected_object` is the same object if it is
+within the success distance (5 cm), else -1. `nearest_kind` and `selected_kind` give its relation to the target as an
+index into `multi_object_fetch.env.OBJECT_KINDS`: `target`, `same_color` (other shape), `same_shape` (other color) or
+`other` (-1: nothing selected); outside MulticolorShape every distractor is `other`. `num_objects_visited` counts the
+different objects selected so far in the episode, including those the gripper only passes and those it already starts
+at: objects are placed without regard to the gripper, so a value above 1 alone does not show a search.
+`object_colors` and `object_shapes` list every object's color and shape index, target first (empty outside
+MulticolorShape).
+
 In Push the blocks are physical: each lies flat on the table with a random turn about the vertical (cubes up to 45
 degrees, spheres none), with the density of the 2 kg block, and episodes last 200 steps. MuJoCo collides a mesh as
 its convex hull, so the mesh shapes collide as convex prisms of their outlines, generated into
