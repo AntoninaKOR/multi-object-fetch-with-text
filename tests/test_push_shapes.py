@@ -1,12 +1,14 @@
 """Port only: Push MulticolorShape, where every block is a physical object of any of the 7 shapes. The flat shapes are
 drawn as a mesh and collide as convex pieces."""
 import pickle
+import xml.etree.ElementTree as ElementTree
 
 import gym
 import numpy as np
 import pytest
 
 from mof_testlib import backend, scenarios
+from multi_object_fetch import env as mof_env
 from multi_object_fetch.language.instructions import COLOR_NAMES, MESH_SHAPE_NAMES, MULTISHAPE_NAMES
 from test_metrics_info import HELDOUT, check_step, known_failure, make, move_towards, site
 from test_shape_tasks import LEVEL, level_counts
@@ -73,6 +75,49 @@ def make_target(shape, num_distractors=0):
                    heldout_pairs=[(color, shape) for color in COLOR_NAMES]).unwrapped
     env.seed(0)
     return env
+
+
+def built_directly(env, monkeypatch):
+    """A copy of ``env``, just reset for the first time after seed 0, whose blocks are compiled as the shapes they
+    have in this episode: with that shape's geoms and inertia only, and nothing to switch."""
+    generate = mof_env.generate_multi_camera_xml
+    # Compiled with their own inertia MuJoCo takes these for "simple" bodies: correct, but calculated in another way,
+    # and in a push the rounding grows to centimeters. So they get it after compiling, like the switched blocks;
+    # test_every_shape_moves_like_a_body_compiled_with_its_inertia covers it.
+    centered = ('sphere', 'cube', 'triangle')
+
+    def with_current_shapes(*args, **kwargs):
+        root = ElementTree.fromstring(generate(*args, **kwargs).strip())
+        for name, shape in env.object_shapes.items():
+            body = root.find(f".//body[@name='{name}']")
+            for geom in body.findall('geom'):
+                if geom.get('name').split(':')[1] != shape:
+                    body.remove(geom)
+            if shape not in centered:
+                for key, value in zip(('mass', 'pos', 'quat', 'diaginertia'), env.shape_inertials[shape]):
+                    body.find('inertial').set(key, ' '.join(repr(float(v)) for v in np.atleast_1d(value)))
+        return ElementTree.tostring(root, encoding='unicode')
+
+    def set_inertia(self, name, _):
+        shape, model = env.object_shapes[name], self.sim.model
+        if shape in centered:
+            body = model.body_name2id(name)
+            (model.body_mass[body], model.body_ipos[body], model.body_iquat[body],
+             model.body_inertia[body]) = env.shape_inertials[shape]
+
+    with monkeypatch.context() as patch:
+        patch.setattr(mof_env, 'generate_multi_camera_xml', with_current_shapes)
+        patch.setattr(mof_env.ManipulateEnv, '_take_shape', set_inertia)
+        direct = pickle.loads(pickle.dumps(env))
+        direct.seed(0)
+        direct.reset()
+    assert direct.object_shapes == env.object_shapes and direct.sim.model.ngeom < env.sim.model.ngeom
+    # Construction settled the switchable blocks as cubes, these as their shapes: continue from the same state.
+    direct.sim.set_state(env.sim.get_state())
+    for field in ('mocap_pos', 'mocap_quat', 'ctrl', 'qacc_warmstart'):
+        getattr(direct.sim.data, field)[:] = getattr(env.sim.data, field)
+    direct.sim.forward()
+    return direct
 
 
 def object_contacts(env):
@@ -228,6 +273,42 @@ def push_to_goal(env, steps):
         yield info
         if info['success']:
             return
+
+
+@pytest.mark.parametrize('yaw,side', [(0.4, 0.015), (2.0, -0.015)])
+@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+def test_pushing_a_shape_equals_pushing_a_block_built_as_it(shape, yaw, side, monkeypatch):
+    """The blocks have the geoms of all shapes, and a reset switches one of them on and sets the inertia. In contact
+    with the table, the fingers and another block they must move as if they had been built with that shape."""
+    env = make_target(shape, num_distractors=1)
+    env.reset()
+    height = {name: site(env, name)[2] for name in env.object_names}
+
+    def put(name, x, y, angle):
+        env.sim.data.set_joint_qpos(f'{name}:joint',
+                                    [x, y, height[name], np.cos(angle / 2), 0, 0, np.sin(angle / 2)])
+        env.sim.data.set_joint_qvel(f'{name}:joint', np.zeros(6))
+        env.sim.forward()
+
+    # Lower the fingers with the blocks out of the way, then put object0 in front of them, off the pushing line so
+    # that it turns, and object1 behind it.
+    put('object0', 1.5, 1.05, 0)
+    put('object1', 1.5, 0.45, 0)
+    for _ in range(30):
+        env.step(move_towards(env, np.array([1.15, 0.75, env.table_top + 0.04]), 1.0))
+    x, y = site(env, 'robot0:grip')[:2]
+    put('object0', x + 0.09, y + side, yaw)
+    put('object1', x + 0.22, y + side, 1.0)
+    direct = built_directly(env, monkeypatch)
+
+    start = {name: site(env, name) for name in env.object_names}
+    for step in range(25):
+        for e in (env, direct):
+            e.step(np.array([0.2, 0, 0, 0]))
+        np.testing.assert_allclose(env.sim.get_state().qpos, direct.sim.get_state().qpos, rtol=0, atol=1e-9,
+                                   err_msg=f'step {step}, {env.object_shapes}')
+    moved = {name: np.linalg.norm(site(env, name) - start[name]) for name in env.object_names}
+    assert moved['object0'] > 0.05 and moved['object1'] > 0.01, moved
 
 
 @pytest.mark.parametrize('shape', MULTISHAPE_NAMES)

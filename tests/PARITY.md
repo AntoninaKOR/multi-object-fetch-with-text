@@ -144,6 +144,10 @@ and stay compared with 2.1; so do the instructions, embeddings and meshes 2.1 ha
 | the same with five blocks of one shape | 0 of 98 | 0 of 49 | 0 of 14 |
 | `env.step`, random actions (plain blocks) | 1.5 ms (1.0 ms) | 2.4 ms (1.9 ms) | 4.0 ms (7.9 ms) |
 
+Every block has the geoms of all shapes, and a reset switches one of them on and sets the mass and
+inertia. Pushed by the fingers into a second block, each shape follows the path of a block compiled
+with that shape alone, in every mode (equal bit for bit where measured; the test allows 1e-9).
+
 The scripted push reaches the goal with every shape in all three modes (at least 2 of 4 tries). In `exact` physics 2.1's
 box-box contacts kick a turned cube off its place now and then
 (an expected failure, `push_shapes_rest`); the plain blocks, which start square to the table, stay.
