@@ -154,6 +154,29 @@ box-box contacts kick a turned cube off its place now and then
 Use `native` for these tasks. The times were measured on a shared server, the three modes side by
 side, and do not compare with the table under Speed.
 
+**Grasping a shape** (`test_shape_grasp.py`). No registered task can do it yet: Push blocks the gripper and Pick
+refuses shapes, so the tests open the gripper of the Push task. For shapes the contacts decide what is grasped, not
+the gap between the fingers (see `step_info` and `_squeezed_by_fingers`): around a held sphere, for example, the gap
+is 9 mm narrower than the sphere. "Opposition" is minus the cosine between the normals of the two fingers' deepest
+contacts; a grasp needs more than 0.1 (`GRASP_OPPOSITION`). Measured with 72 scripted grasps per shape and mode,
+"carried" being judged without the flags:
+
+| | sphere | cube | moon | star | pentagon | circle | triangle |
+|---|---|---|---|---|---|---|---|
+| carried, `native` | 72 | 72 | 67 | 72 | 72 | 72 | 72 |
+| carried, `standard` / `exact` | 72 / 72 | 72 / 72 | 42 / 45 | 46 / 41 | 70 / 70 | 72 / 72 | 50 / 44 |
+| steps of a carry the block rule calls held, `native` | 0% | 100% | 40% | 73% | 98% | 100% | 83% |
+| lowest opposition while carried, `native` | 1.00 | 0.81 | 0.77 | 0.23 | 0.79 | 1.00 | 0.50 |
+
+With closed fingers that push the shape or press on it from above the opposition is at most 0, reached when a
+cube's corner wedges between them. Two limits: a corner pushed in between half-open fingers can count as grasped
+for a few steps (never as held: it is on the table), and a shape that slips out of the fingers can lose the flags
+while they still carry it (a circle gripped 3.5 cm off its middle, half of the steps; one of 812 steps of the
+triangle in `exact` physics). Neither the force of the contacts nor the place of the grip separates these cases.
+
+In `standard` and `exact` physics some shapes tremble on the table after the release (circle and pentagon at 0.01
+to 0.02 m/s), so `placed`, which wants less than 0.01 m/s, can stay false there.
+
 ## `standard` physics
 
 Box-box contacts come from MuJoCo 4.1's own collider, so blocks

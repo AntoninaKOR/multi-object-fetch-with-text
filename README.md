@@ -143,7 +143,10 @@ Push and Pick, with the distances from the target block to the goal and to the g
 `env.render(mode="rgb_array", size=(width, height))` returns the front camera's image (512×512 by default);
 `mode="seg"` returns a segmentation mask instead. `env.instruction` is the episode's instruction, and `info` reports
 per-step metrics besides `success`: distances, whether the target is grasped (from the finger contacts), lifted,
-held or placed, its speed, and for Stack the state of the tower.
+held or placed, its speed, and for Stack the state of the tower. A block counts as grasped if both fingers touch it
+and their gap equals its width; a MulticolorShape object if both fingers press on it from opposite sides.
+`info["grasped_geometric"]` applies the gap rule to every object and is often false for a held sphere, star, moon or
+triangle.
 
 ### Stack
 Put one block on another (e.g. `put the red block on the blue block`); both colors are random each episode and the
