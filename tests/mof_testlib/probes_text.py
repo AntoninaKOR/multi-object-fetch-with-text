@@ -10,6 +10,7 @@ from unittest import mock
 
 import gym
 import numpy as np
+from PIL import Image
 from gym import spaces
 
 from mof_testlib import backend, goldens, probes_pure, probes_render, scenarios
@@ -223,6 +224,54 @@ def language_overlay():
     out["plain_equal"] = np.array(np.array_equal(plain.render(mode="rgb_array"), frame))
     out["overlay_below_bar_equal"] = np.array(np.array_equal(out["rgb_overlay"][56:], frame[56:]))
     return out
+
+
+OVERLAY_LINES = ((0, 28), (28, 64))  # the rows of the instruction and of the token stream
+OVERLAY_SHIFT = 3                    # pixels the text may start or end (in height) away from the recording's
+OVERLAY_WIDTH, OVERLAY_INK = 1.5, 2  # factors between the widths and the numbers of pixels of the text
+
+
+def _overlay_text(image, bar_height):
+    """Per line, where ``image`` has text: (top, bottom, left, right, pixels). Everything else must be
+    ``FakeEnv.FRAME`` under the bar, exactly; None if it is not."""
+    frame = Image.fromarray(FakeEnv.FRAME).convert("RGBA")
+    bar = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+    bar.paste((0, 0, 0, 160), (0, 0, frame.size[0], bar_height + 1))
+    empty = np.asarray(Image.alpha_composite(frame, bar).convert("RGB")).astype(int)
+    if image.shape != empty.shape or (image < empty).any():  # the text is white
+        return None
+    text = (image != empty).any(axis=-1)
+    lines = []
+    for first, last in OVERLAY_LINES:
+        rows, columns = np.nonzero(text[first:last])
+        if not len(rows):
+            return None
+        lines.append((first + rows.min(), first + rows.max(), columns.min(), columns.max(), len(rows)))
+    return np.array(lines)
+
+
+def compare_overlay(actual, golden, policy):
+    """The overlay without its font, which is the machine's: the bar and the frame exactly, the lines of
+    text at the same place with a similar size."""
+    images = sorted(k for k in golden if k.startswith("rgb") and k in actual)
+    results = goldens.compare({k: v for k, v in actual.items() if k not in images},
+                              {k: v for k, v in golden.items() if k not in images}, policy)
+    for key in images:
+        bar_height = 64 if key == "rgb_overlay_tall_bar" else 56
+        a, g = _overlay_text(actual[key], bar_height), _overlay_text(golden[key], bar_height)
+        ok = a is not None and g is not None
+        if ok:
+            width_a, width_g = a[:, 3] - a[:, 2], g[:, 3] - g[:, 2]
+            ok = bool((np.abs(a[:, :3] - g[:, :3]) <= OVERLAY_SHIFT).all()
+                      and (np.maximum(width_a, width_g) <= OVERLAY_WIDTH * np.minimum(width_a, width_g)).all()
+                      and (np.maximum(a[:, 4], g[:, 4]) <= OVERLAY_INK * np.minimum(a[:, 4], g[:, 4])).all())
+        message = "" if ok else f"text (top, bottom, left, right, pixels) per line {_rows(a)}, golden {_rows(g)}"
+        results.append(KeyResult(key, Tol(atol=OVERLAY_SHIFT), ok, message=message))
+    return results
+
+
+def _rows(lines):
+    return "not on the bar" if lines is None else lines.tolist()
 
 
 # --------------------------------------------------------------------------------------
@@ -618,8 +667,7 @@ register("pure_embedding_cache", "pure", embedding_cache, compare=compare_embedd
 register("pure_language_wrapper", "pure", language_wrapper)
 register("pure_mesh_assets", "pure", mesh_assets, compare=goldens.compare_without("circle/*", "triangle/*"))
 register("pure_xml_text", "pure", xml_text, compare=probes_pure.compare_xml)
-register("render_language_overlay", "render", language_overlay, compare=probes_render.compare_render,
-         compare_pinned=probes_render.compare_render_pinned)
+register("render_language_overlay", "render", language_overlay, compare=compare_overlay)
 register("api_text_episodes", "api", text_episodes, compare=goldens.compare_without("reach_shape_*"))
 register("api_text_errors", "api", text_errors)
 # The port returns to the last good step instead (test_port.py).

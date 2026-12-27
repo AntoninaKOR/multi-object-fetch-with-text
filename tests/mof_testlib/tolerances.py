@@ -16,7 +16,10 @@ _EXACT_KEYS = (("*/colors/*", EXACT), ("*rng_next", EXACT))
 _SOLVER = (("*qacc_warmstart", Tol(atol=1e-2)), ("*qvel", Tol(atol=5e-5)))
 
 PORT_POLICIES = {
-    "pure": Policy(EXACT),
+    # numpy's sin and cos (AVX512) and OpenBLAS's kernels round differently on different CPUs.
+    "pure": Policy(EXACT, overrides=(("delta_e_*", Tol(rtol=1e-12)), ("quat/*", Tol(atol=1e-12)))),
+    # Mesh processing (float32 vertices) moves mesh-derived sizes by up to 1.9e-7, and
+    # the model's bounding statistics with them.
     "model": Policy(Tol(atol=1e-9, rtol=1e-9), overrides=(
         ("mesh_geom_size", Tol(atol=5e-7)), ("vis/stat/*", Tol(atol=2e-8, rtol=1e-9)),
         # inertia frames of the MulticolorShape meshes (static bodies): 1.8e-7 apart
