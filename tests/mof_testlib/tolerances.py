@@ -388,6 +388,9 @@ PORT_ONLY = frozenset({
 # Probes with some such scenes: the port compares the rest with 2.1 and pins only those (their ``compare_pinned``).
 PARTLY_PORT_ONLY = frozenset({"api_text_episodes", "api_unstable_step", "api_language_env"})
 
+# Keys of ``info`` that 2.1 has not; the probes leave them out (test_shape_tasks.py checks them).
+PORT_INFO_KEYS = frozenset({"same_color_distractors", "same_shape_distractors"})
+
 # All of these are pinned to the port's own output in each mode (tests/golden/port_<mode>,
 # recorded by ``FBC_PHYSICS=<mode> record_goldens.py --pin``). Images may differ as much as
 # the renderer differs between runs (probes_render.compare_render_pinned).

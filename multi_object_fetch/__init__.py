@@ -38,19 +38,21 @@ for environment in ['Reach', 'Push', 'Pick']:
                 if task in ('Multicolor', 'MulticolorShape'):
                     max_episode_steps *= 2
 
-                register(
-                    id=f'{environment}{task}_{num_distractors}Distractors_{reward_type}-v1',
-                    entry_point='multi_object_fetch.env:ReachEnv' if environment == 'Reach' else 'multi_object_fetch.env:ManipulateEnv',
-                    kwargs=kwargs,
-                    max_episode_steps=max_episode_steps,
-                )
+                entry_point = 'multi_object_fetch.env:ReachEnv' if environment == 'Reach' else 'multi_object_fetch.env:ManipulateEnv'
+                # Difficulty levels: {environment}MulticolorShapeC{c}S{s}_... has exactly c distractors with the
+                # target's color (other shape), s with its shape (other color), and the rest with neither.
+                levels = [('', {})]
                 if task == 'MulticolorShape':
+                    levels += [(f'C{c}S{s}', {'same_color': c, 'same_shape': s})
+                               for c in range(num_distractors + 1) for s in range(num_distractors + 1 - c)]
+                for level, level_kwargs in levels:
                     # Held-out (color, shape) pairs: _Train never shows them, _Val always instructs one.
-                    for split in ['train', 'val']:
+                    for split in [None, 'train', 'val'] if task == 'MulticolorShape' else [None]:
                         register(
-                            id=f'{environment}{task}_{num_distractors}Distractors_{reward_type}_{split.capitalize()}-v1',
-                            entry_point='multi_object_fetch.env:ReachEnv',
-                            kwargs={**kwargs, 'split': split},
+                            id=(f'{environment}{task}{level}_{num_distractors}Distractors_{reward_type}'
+                                f'{f"_{split.capitalize()}" if split else ""}-v1'),
+                            entry_point=entry_point,
+                            kwargs={**kwargs, **level_kwargs, **({'split': split} if split else {})},
                             max_episode_steps=max_episode_steps,
                         )
 

@@ -76,7 +76,7 @@ def time_limit():
             steps += 1
         out[environment] = {"steps": np.array(steps),
                             "truncated": np.array(bool(info.get("TimeLimit.truncated", False))),
-                            "info_keys": np.array(sorted(info))}
+                            "info_keys": np.array(sorted(scenarios.parity_info(info)))}
     return out
 
 

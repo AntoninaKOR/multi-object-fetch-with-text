@@ -10,15 +10,16 @@ import gym
 import numpy as np
 import pytest
 
-from mof_testlib import scenarios
+from mof_testlib import backend, scenarios
 from mof_testlib.probes_text import FakeEnv
 from multi_object_fetch.language import INSTRUCTIONS, LanguageWrapper
 from multi_object_fetch.language import instructions as ins
 
-TEXT_TASKS = ("Multicolor", "MulticolorShape", *scenarios.STACK_TASKS)
+TEXT_TASKS = ("Multicolor", "MulticolorShape(C[0-4]S[0-4])?", *scenarios.STACK_TASKS)
 TEXT_IDS = sorted(s.id for s in gym.envs.registry.all()
                   if s.entry_point.startswith("multi_object_fetch")
-                  and any(f"{t}_" in s.id for t in TEXT_TASKS))
+                  and re.match(f"[A-Z][a-z]+({'|'.join(TEXT_TASKS)})_", s.id))
+LEVEL_IDS = [i for i in TEXT_IDS if "MulticolorShapeC" in i]
 
 
 def test_the_text_tasks_are_registered():
@@ -26,7 +27,9 @@ def test_the_text_tasks_are_registered():
     stack = [i for i in TEXT_IDS if i.startswith("Stack")]
     multicolor = [i for i in TEXT_IDS if "Multicolor_" in i]
     assert len(multicolor) == 3 * 5 * 2           # Reach / Push / Pick x 0-4 distractors x Sparse / Dense
-    assert len(shape) == 5 * 2 * 3                # Reach only x (all pairs, _Train, _Val)
+    assert len(shape) - len(LEVEL_IDS) == 5 * 2 * 3        # Reach only x (all pairs, _Train, _Val)
+    if not backend.IS_REFERENCE:                           # with n distractors, C{c}S{s} with c + s <= n
+        assert len(LEVEL_IDS) == (1 + 3 + 6 + 10 + 15) * 2 * 3
     assert len(stack) == 4 * 5 * 6                # 4 tasks x 0-4 distractors x 6 reward types
     assert all(i.startswith("Reach") for i in shape)
     steps = {"Reach": 100, "Push": 200, "Pick": 200, "Stack": 100}   # Multicolor(Shape): twice the usual
@@ -34,7 +37,9 @@ def test_the_text_tasks_are_registered():
         assert gym.spec(env_id).max_episode_steps == steps[re.match("[A-Z][a-z]+", env_id)[0]], env_id
 
 
-@pytest.mark.parametrize("env_id", TEXT_IDS)
+# Of the difficulty levels, every Dense env and a sample of the Sparse ones.
+@pytest.mark.parametrize("env_id", [i for i in TEXT_IDS if i not in LEVEL_IDS or "Dense" in i]
+                         + [i for i in LEVEL_IDS if "Sparse" in i][::9])
 def test_every_text_env_constructs_resets_and_steps(env_id):
     env = gym.make(env_id)
     env.seed(0)

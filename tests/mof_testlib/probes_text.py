@@ -293,7 +293,7 @@ def text_episodes():
         rows = []
         for _ in range(15):
             env.reset()
-            info = env.episode_info()
+            info = scenarios.parity_info(env.episode_info())
             goal_height = info.pop("goal_height", np.nan)  # from the goal and the settled blocks: physics
             rows.append((env.instruction, _json(info), env.target_color, env.target_shape,
                          getattr(env, "base_color", -2), goal_height))
@@ -362,7 +362,7 @@ def unstable_step():
             obs, reward, done, info = env.step(np.zeros(4))
         out[f"{environment}_{task}"] = {
             "reward": np.array(reward), "done": np.array(done),
-            "info": np.array(_json(info)),
+            "info": np.array(_json(scenarios.parity_info(info))),
             "phys": {"observation": np.array(obs["observation"]),
                      "qpos": backend.data_field(env.sim, "qpos")},
             "initial_qpos_equal": np.array(np.array_equal(backend.data_field(env.sim, "qpos"),
@@ -383,7 +383,7 @@ def text_pickling():
         clone = pickle.loads(pickle.dumps(env))
         scenarios.reset(env, 5)
         scenarios.reset(clone, 5)
-        kwargs = {k: v for k, v in clone._ezpickle_kwargs.items() if k not in scenarios.PARITY_KWARGS}
+        kwargs = {k: v for k, v in clone._ezpickle_kwargs.items() if k not in scenarios.PORT_ARGUMENTS}
         out[name] = {"args": np.array(repr(clone._ezpickle_args[1:])),
                      "kwargs": np.array(repr(sorted(kwargs.items()))),
                      "same_instruction": np.array(env.instruction == clone.instruction),
@@ -425,6 +425,7 @@ def language_env():
 
 def _trace(rows):
     """{key: array over steps} from a list of per-step dicts (lists joined with ",")."""
+    rows = [scenarios.parity_info(row) for row in rows]
     keys = sorted(set().union(*rows))
     out = {}
     for key in keys:

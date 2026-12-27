@@ -11,7 +11,7 @@ from mof_testlib.goldens import EXACT, Policy, Tol
 
 pytestmark = pytest.mark.skipif(backend.IS_REFERENCE, reason="mujoco-py 2.1 has no version of these tasks")
 
-PORTED = "Reach(?!MulticolorShapeC)|(Push|Pick)(?!MulticolorShape)|Stack"  # Env ids ported so far.
+PORTED = "Reach|(Push|Pick)(?!MulticolorShape)|Stack"  # Env ids ported so far.
 
 
 @functools.lru_cache(maxsize=None)

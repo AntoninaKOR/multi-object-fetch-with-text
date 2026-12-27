@@ -1,7 +1,7 @@
 """Environment factories, open-loop action scripts and scripted controllers."""
 import numpy as np
 
-from mof_testlib import backend, bootstrap  # noqa: F401
+from mof_testlib import backend, bootstrap, tolerances  # noqa: F401
 import gym
 
 ENVIRONMENTS = ("Reach", "Push", "Pick")
@@ -25,6 +25,14 @@ def env_id(environment, task="Red", num_distractors=2, reward_type="Dense"):
 # The port starts Push and Pick blocks at rest after a reset by default; 2.1's environments kept
 # the velocities of the stored state, and the goldens were recorded with them.
 PARITY_KWARGS = {} if backend.IS_REFERENCE else {"zero_object_velocities": False}
+
+# Constructor arguments that 2.1's environments have not; the probes leave them out of what they record.
+PORT_ARGUMENTS = {*PARITY_KWARGS, "same_color", "same_shape"}
+
+
+def parity_info(info):
+    """``info`` without the keys that 2.1 has not."""
+    return {key: value for key, value in info.items() if key not in tolerances.PORT_INFO_KEYS}
 
 
 def make(environment, task="Red", num_distractors=2, reward_type="Dense", /, **kwargs):

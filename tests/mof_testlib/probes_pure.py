@@ -6,7 +6,7 @@ import json
 import numpy as np
 
 from mof_testlib import backend, tolerances
-from mof_testlib.goldens import compare
+from mof_testlib.goldens import compare, compare_grown
 from mof_testlib.registry import register
 import gym
 from multi_object_fetch import env as mof_env
@@ -126,7 +126,8 @@ def parser_cases():
     return out
 
 
-register("pure_registration", CATEGORY, registration)
+register("pure_registration", CATEGORY, registration,
+         compare=compare_grown(ids=["entry_points", "max_episode_steps", "kwargs"]))
 register("pure_xml", CATEGORY, xml_generation, compare=compare_xml)
 register("pure_colors", CATEGORY, colours)
 register("pure_parser", CATEGORY, parser_cases)
