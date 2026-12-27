@@ -40,6 +40,9 @@ Run `python tests/parity_report.py --keys` under either interpreter for the live
   after it (as `datasets/generate.py` saves), showed the blocks and arm where the env was
   built. On the port, `api_unstable_step` leaves the observation and state it records out of
   the comparison with 2.1 (`test_port.py` checks them).
+- MulticolorShape has two more shapes (circle and triangle), difficulty levels
+  (`MulticolorShapeC{c}S{s}`) and Push tasks, and `info` has 10 more keys
+  (`tolerances.PORT_INFO_KEYS`), see "Tasks 2.1 does not have" below.
 - The asset cache is keyed by a fingerprint of fbc's assets
   (`~/.cache/multi_object_fetch/<fingerprint>/`), so the 2.1 and 4.1 assets, which
   differ, no longer overwrite each other, and an updated fbc gets a
@@ -57,7 +60,7 @@ Measured in `exact` physics (`FBC_PHYSICS=exact`), the closest the port gets to 
 
 | Category | What | Target | Measured on 4.1 | Status |
 |---|---|---|---|---|
-| pure | 264 env ids, kwargs, generated XML over the parameter grid, colours, colour distances, parser, instructions, embeddings, `LanguageWrapper`, mesh assets | exact | exact (XML after the comment fix) | met |
+| pure | the 264 env ids of 2.1 (the port has 714), kwargs, generated XML over the parameter grid, colours, colour distances, parser, instructions, embeddings, `LanguageWrapper`, mesh assets | exact | exact (XML after the comment fix) | met |
 | model | compiled models: Reach, Push, Pick, Stack, MulticolorShape, 0-4 distractors, default and simplified robot | 1e-9 | 1e-9; mesh-derived sizes 1.9e-7, model centre 5.6e-9 | met (mesh: residual 2) |
 | kinematics | poses, Jacobians, mass matrix, bias forces, and the Shaped and LiftRamp rewards, at fixed states | 1e-9 | 9e-14 | met |
 | init | state after construction and after seeded resets, goals, sites, colours, instructions, shapes | 1e-6 | qpos 3.5e-7, goals 1.4e-7, qvel 2.3e-5; colours, instructions and RNG exact; two welded-tower Stack constructions differ, see below | met for positions but two; velocities: residual 1 |
@@ -104,6 +107,49 @@ Measured in `exact` physics (`FBC_PHYSICS=exact`), the closest the port gets to 
    `Onto1Fixed` succeeds, and in `Onto2` the free tower shifts 1.4 (`native`) to 1.7 cm
    (`standard`) while `object0` is put on it [1 cm].
 
+## Tasks 2.1 does not have
+
+The MulticolorShape tasks come from the branch `prism-shapes-selected-object` (`b552086`), which
+runs on MuJoCo 4 without fbc. The port registers its 674 env ids with the same arguments and
+episode lengths, plus the 40 Shaped and LiftRamp ids of Stack.
+
+**Scenes.** `test_prism_reference.py` compares 40 of these ids (Reach and Push; levels, splits,
+0 to 4 distractors; 5 seeds each) with a recording of that branch: instruction, colours, shapes,
+positions, masses, goal and, for Reach, the state after 10 random actions. In `native` physics
+Reach is equal bit for bit and Push within 1e-12, apart from two differences in the physics:
+
+- That branch enforces the ranges of the Fetch arm's joints, and fbc, like MuJoCo 2.1, does not.
+  With the limits on, its torso joint stays below its minimum and everything sits 3.2e-5 m
+  elsewhere. The recording was made with the limits off (see `record_prism_reference.py`).
+- That branch pushes moons, stars and pentagons with a wrong mass matrix. It compiles every block
+  with a centred mass, for which MuJoCo keeps a diagonal mass matrix (`dof_simplenum`), and moves
+  the centre of mass afterwards (by 1.6 to 4 mm). A spinning star then turns differently: the
+  largest quaternion component is off by 0.14 after 0.2 s in the air. The port compiles the
+  blocks off-centre, so their mass matrix is right (`test_push_shapes.py`). Of the recorded
+  states after 10 random actions, some blocks end up to 1.7 cm from that branch's; they are not
+  compared.
+
+**Reach MulticolorShape.** With 7 shapes the same seed draws other objects than 2.1's 5 shapes, so
+8 probes (`tolerances.PORT_ONLY`) and the MulticolorShape parts of 3 `api_*` probes
+(`PARTLY_PORT_ONLY`) are no longer compared with 2.1 but pinned to the port's own output, in every
+mode. The scripted `task_reach_shape_*` and `rollout_shape_reach_axes` do not depend on the shapes
+and stay compared with 2.1; so do the instructions, embeddings and meshes 2.1 has.
+
+**Push MulticolorShape** (`test_push_shapes.py`), measured with 4 distractors:
+
+| | `native` | `standard` | `exact` |
+|---|---|---|---|
+| objects that move more than 1 cm in 10 steps after a reset (of 300) | 0 (at most 0.4 mm) | 0 (at most 4.3 mm) | 3, all cubes (up to 39 cm) |
+| episodes of 200 random actions that end `unstable`, mixed shapes | 0 of 100 | 0 of 50 | 0 of 20 |
+| the same with five blocks of one shape | 0 of 98 | 0 of 49 | 0 of 14 |
+| `env.step`, random actions (plain blocks) | 1.5 ms (1.0 ms) | 2.4 ms (1.9 ms) | 4.0 ms (7.9 ms) |
+
+The scripted push reaches the goal with every shape in all three modes (at least 2 of 4 tries). In `exact` physics 2.1's
+box-box contacts kick a turned cube off its place now and then
+(an expected failure, `push_shapes_rest`); the plain blocks, which start square to the table, stay.
+Use `native` for these tasks. The times were measured on a shared server, the three modes side by
+side, and do not compare with the table under Speed.
+
 ## `standard` physics
 
 Box-box contacts come from MuJoCo 4.1's own collider, so blocks
@@ -144,7 +190,7 @@ All Pick tasks still end as in 2.1, as do the Reach probes and Multicolor's scri
 Plain MuJoCo 4.1: the weld that holds the gripper to its mocap target pulls differently,
 contact margins add up instead of taking the larger one, convex pairs get several
 contacts, box-box contacts have their full depth, and `ctrl`, `mocap_quat` and
-`qacc_warmstart` keep what the program wrote. 77 probes differ beyond their tolerances
+`qacc_warmstart` keep what the program wrote. 71 probes differ beyond their tolerances
 (`MODE_DIFFERENCES["native"]`):
 
 | Probes | Differs from 2.1 by [tolerance] |
@@ -161,12 +207,12 @@ contacts, box-box contacts have their full depth, and `ctrl`, `mocap_quat` and
 | `task_push_reddest_n4_s1` | as in `standard`: a block leaves the table, the achieved goal ends 22 m below 2.1's |
 | `render_*` (5 probes) | images match; the state after rendering differs as above |
 | `render_dataset_episode` | the episode drifts: its last frame differs by 4.0/255 on average [3/255] |
-| `init_reach_multicolor_n2`, `init_reach_shape_*` (4) | the arm as above; `mocap_quat` keeps the unnormalised value the env writes (0.29 from 2.1's normalised one [1e-6]) |
+| `init_reach_multicolor_n2` | the arm as above; `mocap_quat` keeps the unnormalised value the env writes (0.29 from 2.1's normalised one [1e-6]) |
 | `init_push_multicolor_n3`, `init_pick_multicolor_n4`, `init_stack_*` (4) | as in `standard`, plus the arm |
 | `step_raw_stack`, `step_raw_stack_fixed`, `step_env_stack`, `step_env_stack_fixed` | after one physics step `qpos` 3.5e-4 and 1.4e-3 [1e-6]; after one env step 5.5e-2 and 9.7e-2 [1e-5] |
 | `rollout_shape_reach_axes`, `rollout_multicolor_push_random`, `rollout_stack_random`, `rollout_stack_fixed_random` | the gripper ends 1.5e-2 m from 2.1's; final `qpos` 4.8e-2 to 0.18 [1e-3] |
 | `task_push_multicolor_n2_s1` | succeeds 84 steps from 2.1's; the block is pushed off the table |
-| `render_shape_*` (2), `render_multicolor_pick`, `render_stack_frontview`, `render_stack_fixed_topview` | images match; the state after rendering differs as above |
+| `render_multicolor_pick`, `render_stack_frontview`, `render_stack_fixed_topview` | images match; the state after rendering differs as above |
 | `info_*` (15) | as in `standard`; also `info_pick_red_n1_s1`: the pick lifts the block at other steps (reward 0.76 [5e-3]) |
 
 The other 12 scripted tasks (3 Reach, 5 Pick, Multicolor Reach and Pick, 2 MulticolorShape Reach) end as in 2.1,
@@ -178,10 +224,13 @@ The probes that differ from 2.1 in `standard` and in `native` are also pinned to
 port's own output in that mode (`tests/golden/port_standard`, `tests/golden/port_native`,
 recorded with `FBC_PHYSICS=<mode> python tests/record_goldens.py --pin`;
 `test_pinned.py`, tolerance 1e-6, images ±2 levels as GPU rasterisation varies from run
-to run). The suite compares only the pins of the mode it runs in, so any change to that
+to run). So are, in all three modes (`port_exact` too), the MulticolorShape scenes that 2.1 does not
+have (`PORT_ONLY`, `PARTLY_PORT_ONLY`). The suite compares only the pins of the mode it runs in, so any change to that
 mode's behaviour is caught. The pins hold for the machine and MuJoCo build that recorded
-them: `mujoco` 4.1.0 on apollinaris, or on victrix for the Shaped and LiftRamp probes. All of
-them also hold on victrix. On any other machine, re-record them after confirming nothing else
+them: `mujoco` 4.1.0 on apollinaris, on victrix for the Shaped and LiftRamp probes, or on the
+sr-006 server for the MulticolorShape scenes. Those of the first two also hold on victrix; the
+MulticolorShape ones were not checked there. On sr-006 `info_pick_odd_n2_s3` does not hold in
+`native`, and with OSMesa most image pins do not in any mode. On any other machine, re-record them after confirming nothing else
 changed.
 
 ## Speed

@@ -3,7 +3,7 @@
 Visual RL environments for multi-object reasoning and manipulation with a Fetch robot. 
 The following table shows examples of the different environments (Reach, Push, and Pick) as well as the relational
 reasoning tasks (Red, Reddest, Odd, OddGroups). Multicolor samples a random target color each episode and names it in
-the instruction; MulticolorShape (Reach) names a color and a shape; Stack puts one block on another.
+the instruction; MulticolorShape (Reach and Push) names a color and a shape; Stack puts one block on another.
 
 |           |                             Red                             |                            Reddest                             |                           Odd                            |                           OddGroups                            |
 |:----------|:-----------------------------------------------------------:|:--------------------------------------------------------------:|:--------------------------------------------------------:|:--------------------------------------------------------------:|
@@ -92,7 +92,7 @@ python examples/run.py --policy user --task Odd --num_distractors 2 --environmen
 The following arguments are used to configure the environments and can be tested in `examples/run.py`:
 - `policy`: whether to control the robot with the keyboard (`user`) or run a random policy (`random`).
 - `environment`: `Reach`, `Push`, `Pick` or `Stack`.
-- `task`: `Red`, `Reddest`, `Odd`, `OddGroups`, `Multicolor` or `MulticolorShape` (Reach only); for `Stack`,
+- `task`: `Red`, `Reddest`, `Odd`, `OddGroups`, `Multicolor` or `MulticolorShape` (Reach and Push); for `Stack`,
   `Onto1`, `Onto1Fixed`, `Onto2` or `Onto2Fixed`.
 - `num_distractors`: the number of distractor targets or blocks, 0 to 4 (at least 2 for `Odd` and 4 for `OddGroups`).
 - `reward_type`: `Sparse` or `Dense`; for `Stack` also `Staged`, `ManiSkill`, `Shaped` or `LiftRamp`.
@@ -132,7 +132,7 @@ The task decides which object is the target, by its colour:
 - `OddGroups`: the distractors form two groups of one colour each; the target has a third.
 - `Multicolor`: each episode picks a random target colour, and the instruction names it (e.g.
   `pick up the turquoise object`).
-- `MulticolorShape` (Reach only): the instruction names a colour and a shape, see below.
+- `MulticolorShape` (Reach and Push): the instruction names a colour and a shape, see below.
 
 An episode succeeds (`info["success"]`) when the gripper (Reach) or the target block (Push, Pick) is within 5 cm
 of the target. The `Sparse` reward is -1 until then and 0 after. The `Dense` reward is `exp(-20 d)` for Reach,
@@ -189,25 +189,45 @@ python examples/run.py --policy user --task Onto1Fixed --num_distractors 2 --env
 ```
 
 ### MulticolorShape
-Targets and distractors are spheres, cubes, or the Language Table block shapes moon, star and pentagon, and the
-instruction names color and shape (e.g. `reach the red star`). With at least one distractor, one of them has the
-target's color and another shape; with at least two, another has the target's shape and another color; every
-(color, shape) pair appears at most once. `target_shape` in `info` indexes `MULTISHAPE_NAMES`. The mesh shapes are
-visual only, like the sites: 8 cm across (the sphere's diameter), never touched by the gripper. They face the
-frontview camera, so the outline stays readable, with a random twist per episode for variety (up to 30 degrees in
-the outline's plane and 20 degrees out of it; `ReachEnv.MESH_MAX_ROLL` / `MESH_MAX_TILT`). Cubes are twisted too:
-any turn about the vertical and up to 20 degrees of tilt (`CUBE_MAX_YAW` / `CUBE_MAX_TILT`). The mesh shapes are STL
-files in `multi_object_fetch/assets/meshes`, converted from Language Table's OBJ blocks with
-`scripts/convert_language_table_meshes.py` (the environments were written for MuJoCo 2.1, which cannot read OBJ).
+Targets and distractors are spheres, cubes, the Language Table block shapes moon, star and pentagon, or circle and
+triangle prisms in the same style, and the instruction names color and shape (e.g. `reach the red star`). With at least one
+distractor, one of them has the target's color and another shape; with at least two, another has the target's shape
+and another color; every (color, shape) pair appears at most once. `target_shape` in `info` indexes `MULTISHAPE_NAMES`.
+
+In Reach the mesh shapes are visual only, like the sites: 8 cm across (the sphere's diameter), never touched by the
+gripper. They face the frontview camera, so the outline stays readable, with a random twist per episode for variety
+(up to 30 degrees in the outline's plane and 20 degrees out of it; `ReachEnv.MESH_MAX_ROLL` / `MESH_MAX_TILT`). Cubes
+are twisted too: any turn about the vertical and up to 20 degrees of tilt (`CUBE_MAX_YAW` / `CUBE_MAX_TILT`). The mesh
+shapes are STL files in `multi_object_fetch/assets/meshes`, converted from Language Table's OBJ blocks with
+`scripts/convert_language_table_meshes.py` (the environments were written for MuJoCo 2.1, which cannot read OBJ). The
+circle and triangle are made by `scripts/make_prism_meshes.py`, with the pentagon's thickness and chamfered edges,
+centered on the shape's own center rather than its bounding box.
 ```
 python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Reach
 ```
+
+In Push the blocks are physical: each lies flat on the table with a random turn about the vertical (cubes up to 45
+degrees, spheres none) and has the density of the 2 kg block. MuJoCo collides a mesh as its convex hull, so the mesh
+shapes collide as convex prisms of their outlines, generated into `multi_object_fetch/assets/meshes/pieces` with
+`scripts/make_convex_pieces.py` (moon: 4 pieces; star: one wedge per arm; the others: 1; the thin triangles at the
+star's notch bottoms count for its mass only, in `pieces/fill`). The pieces have stiff contacts (`STIFF_CONTACT`);
+spheres and cubes keep MuJoCo's defaults. These blocks always start at rest, also with `zero_object_velocities=False`.
+Pick does not support the shapes.
+```
+python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Push
+```
+
+Difficulty levels fix how confusable the distractors are: in `MulticolorShapeC{c}S{s}` exactly `c` distractors have
+the target's color (and another shape), exactly `s` its shape (and another color), and the rest share neither, e.g.
+`PushMulticolorShapeC2S1_4Distractors_Dense-v1`. Every `c + s <= N` is registered for N = 0 to 4 distractors, also with
+`_Train` and `_Val` (see below); in code, pass `same_color=c, same_shape=s`. In every MulticolorShape episode `info`
+gives the counts as `same_color_distractors` and `same_shape_distractors` (-1 in other tasks).
 
 Held-out color-shape pairs, to test generalization to unseen combinations: `_Train` IDs (e.g.
 `ReachMulticolorShape_4Distractors_Dense_Train-v1`) never show a held-out pair, on the target or any distractor;
 `_Val` IDs always instruct a held-out pair (distractors may use any pair). IDs without a suffix use every pair. The
 default held-out pairs (`MULTICOLORSHAPE_HELDOUT`) are 4 colors per shape; every color still appears in training
-with at least 3 shapes, and both guaranteed distractors (same color, same shape) exist in every split:
+with at least 5 shapes, and both guaranteed distractors (same color, same shape) exist in every split:
 
 | shape | held-out colors |
 |:--|:--|
@@ -216,10 +236,26 @@ with at least 3 shapes, and both guaranteed distractors (same color, same shape)
 | moon | orange, yellow, violet red, blue |
 | star | spring green, thistle, magenta, dodger blue |
 | pentagon | green, dark slate gray, saddle brown, midnight blue |
+| circle | dark green, dark khaki, turquoise, red |
+| triangle | orange, yellow, violet red, blue |
 
 Other pairs can be held out with `gym.make(..., split='train' or 'val', heldout_pairs=[('red', 'star'), ...])`.
 The `_Train` / `_Val` IDs have a fourth `_`-separated part, so they go through `gym.make`; dynalang's `mof_` task
 names (`{Env}{Task}_{n}Distractors_{Reward}-v1`) do not parse them.
+
+### Which object the gripper is at
+In every Reach task `info` tells which object the gripper is at, so that a failure can be put down to the wrong color,
+the wrong shape or no choice at all. Objects are numbered from the target (0) through the distractors (1, ...).
+
+- `nearest_object`, `nearest_dist`: the object nearest to the gripper and its distance.
+- `selected_object`: the same object if it is within the success distance (5 cm), else -1.
+- `nearest_kind`, `selected_kind`: its relation to the target, as an index into `multi_object_fetch.env.OBJECT_KINDS`:
+  `target`, `same_color` (other shape), `same_shape` (other color) or `other`; -1 if nothing is selected. Outside
+  MulticolorShape every distractor is `other`.
+- `num_objects_visited`: how many different objects were selected so far in the episode, including those the gripper
+  only passes and those it already starts at (objects are placed without regard to the gripper), so a value above 1
+  alone does not show a search.
+- `object_colors`, `object_shapes`: every object's color and shape index, target first (empty outside MulticolorShape).
 
 ### Language
 Task instructions are a closed set listed in `multi_object_fetch/language/sentences.txt`. Token ids and T5-small
