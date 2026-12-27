@@ -189,11 +189,11 @@ def pick_plan(obj, goal, grasp_height=0.0):
 
 
 def air_goal(b):
-    return b.goal[2] - b.height_offset > 0.12
+    return b.episode_info()['goal_height'] > 0.12
 
 
 def table_goal(b):
-    return b.goal[2] - b.height_offset < 0.01
+    return b.episode_info()['goal_height'] < 0.01
 
 
 def reset_until(env, accept):

@@ -69,10 +69,10 @@ def push_objects(env):
     return objects
 
 
-def make_target(shape, num_distractors=0):
+def make_target(shape, num_distractors=0, **kwargs):
     """An env whose target (object0) always has ``shape``: a validation split with only its pairs held out."""
     env = gym.make(PUSH_SHAPE.format(num_distractors), split='val',
-                   heldout_pairs=[(color, shape) for color in COLOR_NAMES]).unwrapped
+                   heldout_pairs=[(color, shape) for color in COLOR_NAMES], **kwargs).unwrapped
     env.seed(0)
     return env
 
@@ -325,6 +325,7 @@ def test_every_shape_rests_and_can_be_pushed(shape):
         assert np.linalg.norm(site(env, 'object0') - start) < 0.005
         for info in push_to_goal(env, 200):
             own_geoms |= object_contacts(env)
+            assert not (info['grasped'] or info['held'])
         pushed += info['success']
     assert pushed >= 2, f"{pushed} of 4 pushes reach the goal"
     # Only the pieces of its own shape ever touch anything: not the hidden shapes, not the drawn mesh.
@@ -334,7 +335,7 @@ def test_every_shape_rests_and_can_be_pushed(shape):
 
 
 @pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
-def test_a_shape_between_the_fingers_is_recognised(shape):
+def test_a_shape_fits_between_the_fingers(shape):
     """Turned any way, also a triangle, whose center is not in the middle of its width."""
     env = make_target(shape)
     env.reset()
@@ -371,9 +372,9 @@ def test_a_shape_between_the_fingers_is_recognised(shape):
         geometry = env._grasp_geometry()
         assert geometry['object_width'] == pytest.approx(width, abs=2e-3)
         assert geometry['grasp_center_offset'] == pytest.approx(0, abs=1e-3)
-        assert geometry['between_fingers'] and geometry['grasped_geometric'], np.degrees(yaw)
+        assert geometry['grasped_geometric'], np.degrees(yaw)
         put(yaw, middle + 0.015 * axis)
-        assert not env._grasp_geometry()['between_fingers']
+        assert not env._grasp_geometry()['grasped_geometric']
     assert tried >= 4
 
 
