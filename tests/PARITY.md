@@ -60,7 +60,7 @@ Measured in `exact` physics (`FBC_PHYSICS=exact`), the closest the port gets to 
 
 | Category | What | Target | Measured on 4.1 | Status |
 |---|---|---|---|---|
-| pure | the 264 env ids of 2.1 (the port has 714), kwargs, generated XML over the parameter grid, colours, colour distances, parser, instructions, embeddings, `LanguageWrapper`, mesh assets | exact | exact (XML after the comment fix) | met |
+| pure | the 264 env ids of 2.1 (the port has 714), kwargs, generated XML over the parameter grid, colours, colour distances, parser, instructions, embeddings, `LanguageWrapper`, mesh assets | exact; colour distances and quaternions 1e-12 | exact (XML after the comment fix) | met |
 | model | compiled models: Reach, Push, Pick, Stack, MulticolorShape, 0-4 distractors, default and simplified robot | 1e-9 | 1e-9; mesh-derived sizes 1.9e-7, model centre 5.6e-9 | met (mesh: residual 2) |
 | kinematics | poses, Jacobians, mass matrix, bias forces, and the Shaped and LiftRamp rewards, at fixed states | 1e-9 | 9e-14 | met |
 | init | state after construction and after seeded resets, goals, sites, colours, instructions, shapes | 1e-6 | qpos 3.5e-7, goals 1.4e-7, qvel 2.3e-5; colours, instructions and RNG exact; two welded-tower Stack constructions differ, see below | met for positions but two; velocities: residual 1 |
@@ -230,12 +230,30 @@ recorded with `FBC_PHYSICS=<mode> python tests/record_goldens.py --pin`;
 `test_pinned.py`, tolerance 1e-6, images ±2 levels as GPU rasterisation varies from run
 to run). So are, in all three modes (`port_exact` too), the MulticolorShape scenes that 2.1 does not
 have (`PORT_ONLY`, `PARTLY_PORT_ONLY`). The suite compares only the pins of the mode it runs in, so any change to that
-mode's behaviour is caught. The pins hold for the machine and MuJoCo build that recorded
-them: `mujoco` 4.1.0 on apollinaris, on victrix for the Shaped and LiftRamp probes, or on the
-sr-006 server for the MulticolorShape scenes. Those of the first two also hold on victrix; the
-MulticolorShape ones were not checked there. On sr-006 `info_pick_odd_n2_s3` does not hold in
-`native`, and with OSMesa most image pins do not in any mode. On any other machine, re-record them after confirming nothing else
-changed.
+mode's behaviour is caught. The pins were recorded with `mujoco` 4.1.0 on apollinaris, on
+victrix for the Shaped and LiftRamp probes, and on the sr-006 server for the MulticolorShape scenes,
+all with GPU rendering (EGL). "Other machines" says what may differ elsewhere.
+
+## Other machines
+
+What the machine changes, and how the suite compares it:
+
+- **CPU rendering** (`MUJOCO_GL=osmesa`) draws edges and shading differently from the GPU of the
+  recordings (18% of the pixels of a frame, mostly by a few levels). The images of the pins then have the
+  limits used against 2.1 (mean ≤ 3/255, ≤ 1% of pixels off by more than 40, labels only at edges); every other
+  pinned value keeps 1e-6. Images under 32x32 pixels, which are mostly edges, may have 2% of pixels off:
+  CPU rendering alone puts 0.8% of a 24x20 frame that far off.
+- **The font** of the instruction overlay is the system's. The bar and the frame around the text are compared
+  exactly, the text by the place and size of its lines.
+- **The CPU's maths**: numpy's `sin` and `cos` (AVX512) and OpenBLAS's kernels round differently, by 1e-16
+  in quaternions and 5e-14 in colour distances; both are compared to 1e-12.
+- **MuJoCo itself**: with the same binary, model and inputs, the last digits differ after 20 to 200 physics steps
+  on sr-006 (Xeon, glibc 2.31) and victrix (glibc 2.43); numpy's, OpenBLAS's and glibc's CPU settings do not
+  change that. Two contact episodes amplify it in `native`: `info_pick_odd_n2_s3` (2.0e-3 in the block speed, 1.3e-4
+  elsewhere) and `render_dataset_episode` (rewards 4.5e-5). Their pins have the limits their probes
+  have against 2.1 (5e-3, speeds 0.03; `tolerances.DRIFTING_PINS`).
+
+If a pin fails on another machine for none of these reasons, find out why before re-recording it.
 
 ## Speed
 

@@ -78,6 +78,7 @@ millimetres in the first step. Pass `zero_object_velocities=False` to `gym.make`
 ```
 python -m pytest tests                                         # MuJoCo 4.1, native physics
 FBC_PHYSICS=exact python -m pytest tests                       # MuJoCo 4.1, exact (or standard) physics
+MUJOCO_GL=osmesa python -m pytest tests                        # rendering on the CPU, without a GPU
 python tests/parity_report.py --keys                           # deviation per probe
 ```
 
