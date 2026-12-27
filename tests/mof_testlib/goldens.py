@@ -136,17 +136,48 @@ def compare(actual_flat, golden_flat, policy):
     return results
 
 
+def _matching(flat, patterns, keep):
+    return {key: value for key, value in flat.items()
+            if any(fnmatch.fnmatchcase(key, p) for p in patterns) == keep}
+
+
 def compare_without(*patterns):
     """A probe comparison that leaves out, on the port, the keys matching ``patterns``: what the port
     changes on purpose, and checks in its own tests. The reference still compares every key."""
     def compare_rest(actual_flat, golden_flat, policy):
         from mof_testlib import backend
         if not backend.IS_REFERENCE:
-            actual_flat, golden_flat = ({key: value for key, value in flat.items()
-                                         if not any(fnmatch.fnmatchcase(key, p) for p in patterns)}
-                                        for flat in (actual_flat, golden_flat))
+            actual_flat, golden_flat = (_matching(flat, patterns, False) for flat in (actual_flat, golden_flat))
         return compare(actual_flat, golden_flat, policy)
     return compare_rest
+
+
+def compare_only(*patterns):
+    """The other half of ``compare_without``: only the keys matching ``patterns`` (for ``compare_pinned``)."""
+    def compare_part(actual_flat, golden_flat, policy):
+        return compare(*(_matching(flat, patterns, True) for flat in (actual_flat, golden_flat)), policy)
+    return compare_part
+
+
+def compare_grown(prefixes=(), **tables):
+    """A probe comparison for lists the port added to: everything 2.1 has must be there unchanged. The reference
+    still compares every key as it is.
+
+    ``prefixes``: arrays that grew at the end. ``tables``: index key -> its columns (keys of the same length); the
+    index's values are unique, and only the rows with 2.1's index values are compared."""
+    def compare_old_part(actual_flat, golden_flat, policy):
+        from mof_testlib import backend
+        if not backend.IS_REFERENCE:
+            actual_flat = dict(actual_flat)
+            for key in prefixes:
+                actual_flat[key] = actual_flat[key][:len(golden_flat[key])]
+            for index, columns in tables.items():
+                row = {value: k for k, value in enumerate(actual_flat[index].tolist())}
+                rows = [row[value] for value in golden_flat[index].tolist() if value in row]
+                for key in (index, *columns):
+                    actual_flat[key] = actual_flat[key][rows]
+        return compare(actual_flat, golden_flat, policy)
+    return compare_old_part
 
 
 def failure_report(name, results, limit=25):

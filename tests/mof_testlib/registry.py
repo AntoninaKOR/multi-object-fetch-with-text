@@ -34,7 +34,10 @@ def register_inputs(name, fn):
 
 
 def names(category):
-    return [p.name for p in PROBES.values() if p.category == category]
+    """The probes of ``category`` that this backend compares with the 2.1 goldens."""
+    from mof_testlib import backend, tolerances
+    skipped = () if backend.IS_REFERENCE else tolerances.PORT_ONLY
+    return [p.name for p in PROBES.values() if p.category == category and p.name not in skipped]
 
 
 def load_all():

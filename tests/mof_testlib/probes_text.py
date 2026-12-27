@@ -601,20 +601,34 @@ def compare_info(actual, golden, policy):
     return results
 
 
-register("pure_instructions", "pure", instruction_set)
-register("pure_embedding_cache", "pure", embedding_cache)
+def compare_embedding_cache(actual, golden, policy):
+    """Every sentence of 2.1 has the same tokens and embedding; the port has more sentences."""
+    if not backend.IS_REFERENCE:
+        actual, old = dict(actual), set(golden["sentences"].tolist())
+        per_sentence = np.split(actual["tokens"], np.cumsum(actual["num_tokens"])[:-1])
+        actual["tokens"] = np.concatenate([t for s, t in zip(actual["sentences"].tolist(), per_sentence) if s in old])
+    return goldens.compare_grown(prefixes=["sentences_txt"], cache_keys=[], sentences=[
+        "num_tokens", "pieces", "embed_shape", "embed_sum", "embed_sumsq", "embed_first"])(actual, golden, policy)
+
+
+register("pure_instructions", "pure", instruction_set, compare=goldens.compare_grown(
+    prefixes=["names/mesh_shapes", "names/multishapes", "names/heldout"], **{"table/keys": ["table/sentences"]}))
+register("pure_embedding_cache", "pure", embedding_cache, compare=compare_embedding_cache)
 register("pure_language_wrapper", "pure", language_wrapper)
-register("pure_mesh_assets", "pure", mesh_assets)
+register("pure_mesh_assets", "pure", mesh_assets, compare=goldens.compare_without("circle/*", "triangle/*"))
 register("pure_xml_text", "pure", xml_text, compare=probes_pure.compare_xml)
 register("render_language_overlay", "render", language_overlay, compare=probes_render.compare_render,
          compare_pinned=probes_render.compare_render_pinned)
-register("api_text_episodes", "api", text_episodes)
+register("api_text_episodes", "api", text_episodes, compare=goldens.compare_without("reach_shape_*"),
+         compare_pinned=goldens.compare_only("reach_shape_*"))
 register("api_text_errors", "api", text_errors)
 # The port returns to the last good step instead (test_port.py).
 register("api_unstable_step", "api", unstable_step,
-         compare=goldens.compare_without("*/phys/*", "*/initial_qpos_equal"))
+         compare=goldens.compare_without("*/phys/*", "*/initial_qpos_equal", "Reach_MulticolorShape/*"),
+         compare_pinned=goldens.compare_only("Reach_MulticolorShape/*"))
 register("api_text_pickling", "api", text_pickling)
-register("api_language_env", "api", language_env)
+register("api_language_env", "api", language_env, compare=goldens.compare_without("Reach_MulticolorShape/*"),
+         compare_pinned=goldens.compare_only("Reach_MulticolorShape/*"))
 
 INFO_CONTROLLER_RUNS = {
     "reach_multicolor_n2_s0": ("Reach", "Multicolor", 2, "Dense", 0),

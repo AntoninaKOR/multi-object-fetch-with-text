@@ -8,8 +8,8 @@ Inputs (simulator states that only the reference can produce) are generated firs
 then every probe is run and its output stored in ``tests/golden``.
 
 With ``--pin`` it runs under the MuJoCo 4.1 port instead, in the physics mode FBC_PHYSICS
-selects, and stores the output of the probes that differ from 2.1 in that mode
-(``tolerances.MODE_DIFFERENCES``) in ``tests/golden/port_<mode>``, which
+selects, and stores the output of the probes that differ from 2.1 in that mode or whose
+scenes the port changed (``tolerances.pinned``) in ``tests/golden/port_<mode>``, which
 ``test_pinned.py`` compares against.
 """
 import argparse
@@ -45,10 +45,8 @@ def main(argv):
     if args.pin:
         if backend.IS_REFERENCE:
             sys.exit("--pin records the MuJoCo 4.1 port's own output: run it under the port")
-        if not tolerances.mode_differences():
-            sys.exit(f"nothing to pin: no probe differs from 2.1 in {backend.PHYSICS} physics")
         _record((goldens.pinned_name(backend.PHYSICS, name), registry.PROBES[name].fn)
-                for name in sorted(tolerances.mode_differences()) if wanted(name))
+                for name in sorted(tolerances.pinned()) if wanted(name))
         return
     if not backend.IS_REFERENCE:
         sys.exit("goldens can only be recorded under the mujoco-py 2.1 reference")

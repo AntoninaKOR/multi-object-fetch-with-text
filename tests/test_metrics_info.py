@@ -1018,7 +1018,7 @@ def multishape_objects(env):
 def test_shape_scene(num_distractors):
     env = make(SHAPE.format(num_distractors))
     target_shapes = set()
-    for _ in range(40):
+    for _ in range(80):
         env.reset()
         objects = multishape_objects(env)
         color, shape = objects[0][:2]
@@ -1120,10 +1120,22 @@ def test_cubes_are_twisted():
 def test_other_reach_tasks_have_no_mesh_shapes():
     env = make('ReachMulticolor_2Distractors_Dense-v1')
     env.reset()
-    assert env.mesh_shapes == {} and env.sim.model.nmesh == make(SHAPE.format(2)).sim.model.nmesh - 3
+    assert env.mesh_shapes == {} and env.sim.model.nmesh == make(SHAPE.format(2)).sim.model.nmesh - len(MESH_SHAPE_NAMES)
 
 
 HELDOUT = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(sh)) for c, sh in MULTICOLORSHAPE_HELDOUT}
+
+
+@pytest.mark.skipif(backend.IS_REFERENCE, reason="the port has more shapes")
+def test_shapes_and_heldout_pairs_only_grew_at_the_end():
+    """The shapes of the mujoco-py 2.1 recordings keep their index and their held-out colors."""
+    assert MULTISHAPE_NAMES == ('sphere', 'cube', 'moon', 'star', 'pentagon', 'circle', 'triangle')
+    assert len(MULTICOLORSHAPE_HELDOUT) == 28
+    first = [shape for _, shape in MULTICOLORSHAPE_HELDOUT[:20]]
+    assert first == [shape for shape in MULTISHAPE_NAMES[:5] for _ in range(4)]
+    assert MULTICOLORSHAPE_HELDOUT[20:] == (
+        ('dark green', 'circle'), ('dark khaki', 'circle'), ('turquoise', 'circle'), ('red', 'circle'),
+        ('orange', 'triangle'), ('yellow', 'triangle'), ('violet red', 'triangle'), ('blue', 'triangle'))
 
 
 def test_heldout_split_covers_every_color_and_shape():
@@ -1132,7 +1144,7 @@ def test_heldout_split_covers_every_color_and_shape():
     for sh in range(len(MULTISHAPE_NAMES)):
         assert sum(1 for p in train if p[1] == sh) == len(COLOR_NAMES) - 4
     for c in range(len(COLOR_NAMES)):
-        assert sum(1 for p in train if p[0] == c) >= 3
+        assert sum(1 for p in train if p[0] == c) >= len(MULTISHAPE_NAMES) - 2
 
 
 @pytest.mark.parametrize('split', ['Train', 'Val'])

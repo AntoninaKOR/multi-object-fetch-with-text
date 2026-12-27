@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 from mof_testlib import backend, bootstrap, scenarios
+from multi_object_fetch.language.instructions import MESH_SHAPE_NAMES
 from multi_object_fetch.utils.parser import MOFParser
 
 pytestmark = pytest.mark.skipif(backend.IS_REFERENCE, reason="tests the MuJoCo 4.1 port")
@@ -350,7 +351,8 @@ def test_a_built_wheel_carries_the_data_files(tmp_path):
                     "-w", str(tmp_path / "dist"), str(source)], check=True, capture_output=True, timeout=600)
     wheel, = (tmp_path / "dist").glob("multi_object_fetch-*.whl")
     names = set(zipfile.ZipFile(wheel).namelist())
-    for name in ("multi_object_fetch/language/embeds.pkl", "multi_object_fetch/language/sentences.txt",
-                 "multi_object_fetch/assets/meshes/moon.stl", "multi_object_fetch/assets/meshes/star.stl",
-                 "multi_object_fetch/assets/meshes/pentagon.stl"):
+    meshes = [path.relative_to(bootstrap.PACKAGE_ROOT).as_posix()
+              for path in (bootstrap.PACKAGE_ROOT / "multi_object_fetch").rglob("*.stl")]
+    assert len(meshes) >= len(MESH_SHAPE_NAMES)
+    for name in ("multi_object_fetch/language/embeds.pkl", "multi_object_fetch/language/sentences.txt", *meshes):
         assert name in names

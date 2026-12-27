@@ -220,8 +220,6 @@ _INIT_REACH = ("the arm settles under 4.1's weld 1.3e-3 from 2.1's joint angles 
 _INIT_REACH_DEV = ("the arm settles under 4.1's weld 1.3e-3 from 2.1's joint angles [1e-6]; "
                    "the gripper ends 2.2e-4 m from 2.1's [1e-6], and mocap_quat keeps the "
                    "unnormalised value the env writes (0.29 from 2.1's normalised one [1e-6])")
-_RENDER_REACH_DEV = ("the images match; the arm settles 1.3e-3 from 2.1's joint angles [1e-4], "
-                     "mocap_quat stays unnormalised (0.29 [1e-4])")
 _NATIVE = {
     "init_reach_red_n0": _INIT_REACH,
     "init_reach_red_n2": _INIT_REACH,
@@ -300,10 +298,6 @@ _NATIVE = {
                               "4.0/255 on average [3/255]",
     # The dev branch's tasks.
     "init_reach_multicolor_n2": _INIT_REACH_DEV,
-    "init_reach_shape_n0": _INIT_REACH_DEV,
-    "init_reach_shape_n4": _INIT_REACH_DEV,
-    "init_reach_shape_train_n1": _INIT_REACH_DEV,
-    "init_reach_shape_val_n4": _INIT_REACH_DEV,
     "init_push_multicolor_n3": "the arm settles differently and the 4 blocks, created inside each "
                                "other, are pushed apart harder: the initial qpos and qvel differ "
                                "by 0.15 and 1.1 [1e-6, 5e-5]",
@@ -343,8 +337,6 @@ _NATIVE = {
     "task_push_multicolor_n2_s1": "the push succeeds 84 steps from 2.1's [5 steps] and the block "
                                   "is pushed off the table: the achieved goal ends 49 m from "
                                   "2.1's [5e-3]",
-    "render_shape_frontview": _RENDER_REACH_DEV,
-    "render_shape_topview": _RENDER_REACH_DEV,
     "render_multicolor_pick": "the images match; the construction is pushed apart harder: the "
                               "state differs by 1.5e-2 in qpos [1e-4], 0.83 in qvel [5e-5]",
     "render_stack_frontview": "the images match; the construction is pushed apart harder: the "
@@ -386,7 +378,17 @@ MODE_DIFFERENCES = {"standard": _STANDARD, "native": _NATIVE}
 _MODE_REASONS = {"standard": "2.1's box-box contacts are not emulated: ",
                  "native": "plain MuJoCo 4.1, no 2.1 emulation: "}
 
-# The same probes, pinned to the port's own output in that mode (tests/golden/port_<mode>,
+# Probes whose scenes the port changed on purpose: MulticolorShape has 7 shapes, 2.1 has 5, so the same seed draws
+# other objects. The port does not compare them with 2.1 but, in every mode, with its own output (test_pinned.py), and
+# the scenes with the branch they come from (test_prism_reference.py). The scripted MulticolorShape tasks
+# (task_reach_shape_*, rollout_shape_reach_axes) do not depend on the shapes and stay compared with 2.1.
+PORT_ONLY = frozenset({
+    "init_reach_shape_n0", "init_reach_shape_n4", "init_reach_shape_train_n1", "init_reach_shape_val_n4",
+    "model_reach_shape_n2", "render_shape_frontview", "render_shape_topview", "info_reach_shape_n4_s1"})
+# Probes with some such scenes: the port compares the rest with 2.1 and pins only those (their ``compare_pinned``).
+PARTLY_PORT_ONLY = frozenset({"api_text_episodes", "api_unstable_step", "api_language_env"})
+
+# All of these are pinned to the port's own output in each mode (tests/golden/port_<mode>,
 # recorded by ``FBC_PHYSICS=<mode> record_goldens.py --pin``). Images may differ as much as
 # the renderer differs between runs (probes_render.compare_render_pinned).
 PINNED = Policy(Tol(atol=1e-6, rtol=1e-6))
@@ -395,6 +397,11 @@ PINNED = Policy(Tol(atol=1e-6, rtol=1e-6))
 def mode_differences():
     """Probes that differ from 2.1 in the physics mode of this run, with the reason."""
     return MODE_DIFFERENCES.get(backend.PHYSICS, {})
+
+
+def pinned():
+    """Probes pinned to the port's own output in the physics mode of this run."""
+    return PORT_ONLY | PARTLY_PORT_ONLY | set(mode_differences())
 
 
 def known_difference(name):

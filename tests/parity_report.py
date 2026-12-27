@@ -38,6 +38,8 @@ def main():
     for name, probe in registry.PROBES.items():
         if args.filters and not any(f in name for f in args.filters):
             continue
+        if name in tolerances.PORT_ONLY and not backend.IS_REFERENCE:
+            continue
         try:
             _, results = harness.evaluate(name)
         except Exception as exc:  # noqa: BLE001
