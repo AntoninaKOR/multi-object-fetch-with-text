@@ -77,6 +77,15 @@ def check_step(info):
     """Invariants that must hold at every step."""
     assert info['success'] == (info['dist'] < env_threshold())
     assert info['unstable'] is False
+    if 'nearest_object' in info:  # Reach, on the port; kind 0 is the target
+        selected = info['nearest_dist'] < env_threshold()
+        assert info['selected_object'] == (info['nearest_object'] if selected else -1)
+        assert info['selected_kind'] == (info['nearest_kind'] if selected else -1)
+        assert (info['nearest_kind'] == 0) == (info['nearest_object'] == 0)
+        assert info['nearest_dist'] <= info['dist']
+        if info['nearest_object'] == 0:
+            assert info['nearest_dist'] == info['dist']
+        assert selected <= info['num_objects_visited'] <= 1 + info['num_distractors']
     if 'lifted' in info:
         env_cls = multi_object_fetch.env.ManipulateEnv
         contacts = set(info['object_contacts'])
