@@ -107,6 +107,9 @@ REF_RGB_CHANGED_FRACTION = 0.001
 RGB_MEAN_ABS = 3.0       # mean |diff| over all pixels and channels, in 0..255 units
 RGB_BAD_FRACTION = 0.01  # fraction of pixels whose max channel diff exceeds RGB_BAD_LEVEL
 RGB_BAD_LEVEL = 40
+# Drawn on the CPU, 0.8% of the pixels of a 24x20 image differ that much by themselves: it is mostly edges.
+SMALL_IMAGE = 32 * 32    # pixels
+SMALL_CPU_BAD_FRACTION = 0.02
 SEG_BOUNDARY_PX = 1      # segmentation labels may differ only this close to a boundary
 SEG_BAD_FRACTION = 0.06  # ... and on at most this fraction of all pixels (3.1% measured at 64x64)
 
@@ -124,7 +127,9 @@ def _rgb_result(key, a, g, own_recording=backend.IS_REFERENCE):
                          "" if ok else f"max diff {diff.max()}, {changed:.3%} of pixels changed")
     mean_abs = float(diff.mean())
     bad = float((diff.max(axis=-1) > RGB_BAD_LEVEL).mean())
-    ok = mean_abs <= RGB_MEAN_ABS and bad <= RGB_BAD_FRACTION
+    small = a.shape[-3] * a.shape[-2] < SMALL_IMAGE
+    limit = SMALL_CPU_BAD_FRACTION if small and backend.SOFTWARE_RENDERER else RGB_BAD_FRACTION
+    ok = mean_abs <= RGB_MEAN_ABS and bad <= limit
     return KeyResult(key, Tol(atol=RGB_MEAN_ABS), ok, mean_abs, bad,
                      "" if ok else f"mean |diff| {mean_abs:.2f}, {bad:.2%} of pixels off by > {RGB_BAD_LEVEL}")
 
@@ -156,8 +161,10 @@ def _is_image(key):
 
 
 def compare_render_pinned(actual, golden, policy):
-    """Against the port's own recording: images within the renderer's run-to-run noise,
-    everything else with ``policy``."""
+    """Against the port's own recording, drawn on a GPU: images within the GPU's run-to-run noise,
+    everything else with ``policy``. Drawn on the CPU, images are compared as with 2.1's."""
+    if backend.SOFTWARE_RENDERER:
+        return compare_render(actual, golden, policy)
     images = sorted(k for k in golden if _is_image(k) and k in actual)
     rest = goldens.compare({k: v for k, v in actual.items() if k not in images},
                            {k: v for k, v in golden.items() if k not in images}, policy)

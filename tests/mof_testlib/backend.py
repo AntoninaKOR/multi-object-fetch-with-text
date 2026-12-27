@@ -6,6 +6,7 @@ read the raw ``mujoco.MjModel`` / ``mujoco.MjData`` behind ``env.sim``
 they are meant to check.
 """
 import functools
+import os
 import sys
 
 import numpy as np
@@ -15,6 +16,8 @@ import multi_object_fetch.env  # noqa: F401  (imports the simulator the package 
 
 IS_REFERENCE = "mujoco_py" in sys.modules
 BACKEND = "mujoco_py" if IS_REFERENCE else "mujoco"
+# OSMesa draws on the CPU; every recording was drawn on a GPU.
+SOFTWARE_RENDERER = os.environ.get("MUJOCO_GL", "").lower() == "osmesa"
 
 if IS_REFERENCE:
     import mujoco_py

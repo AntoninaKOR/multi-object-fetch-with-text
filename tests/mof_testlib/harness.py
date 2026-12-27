@@ -39,21 +39,32 @@ def check(name):
         pytest.fail(goldens.failure_report(name, results), pytrace=False)
 
 
+def pin_comparison(name, physics):
+    """(policy, comparison) for the pinned output of probe ``name``."""
+    probe = registry.PROBES[name]
+    if name in tolerances.DRIFTING_PINS.get(physics, ()):
+        # images show the drifted scene, so they are compared as with 2.1's
+        return tolerances.DRIFTING, probe.compare if probe.compare_pinned else goldens.compare
+    return tolerances.PINNED, probe.compare_pinned or goldens.compare
+
+
 def check_pinned(name):
     """Compare probe ``name`` with the port's own output recorded in the physics mode of
     this run. Every recorded value is compared as is (no outcome-level task or
     observation comparison): a pin should catch any change. Only images may vary as much
-    as the renderer varies between runs (the probe's ``compare_pinned``)."""
+    as the renderer varies (the probe's ``compare_pinned``), and ``tolerances.DRIFTING_PINS``
+    as much as MuJoCo varies between machines."""
     import pytest
     from mof_testlib import backend
     record = f"FBC_PHYSICS={backend.PHYSICS} python tests/record_goldens.py --pin"
     golden_name = goldens.pinned_name(backend.PHYSICS, name)
     if not goldens.exists(golden_name):
         pytest.fail(f"no pinned output for {name} in {backend.PHYSICS} physics: run {record}")
-    compare = registry.PROBES[name].compare_pinned or goldens.compare
-    _, results = evaluate(name, golden_name, tolerances.PINNED, compare)
+    _, results = evaluate(name, golden_name, *pin_comparison(name, backend.PHYSICS))
     if not all(r.ok for r in results):
+        renderer = "on the CPU" if backend.SOFTWARE_RENDERER else "on a GPU too"
         hint = ("\nThe pinned output is valid for the machine and MuJoCo build that recorded it; "
-                "on another one, long contact runs can drift in the last bits. If nothing here "
-                f"changed, re-record: {record}")
+                "on another one, long contact runs can drift (tolerances.DRIFTING_PINS). Its images "
+                f"were drawn on a GPU, those of this run {renderer}. If nothing here changed, "
+                f"re-record: {record}")
         pytest.fail(goldens.failure_report(name, results) + hint, pytrace=False)

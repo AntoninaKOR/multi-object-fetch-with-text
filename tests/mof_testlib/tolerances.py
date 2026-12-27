@@ -17,8 +17,6 @@ _SOLVER = (("*qacc_warmstart", Tol(atol=1e-2)), ("*qvel", Tol(atol=5e-5)))
 
 PORT_POLICIES = {
     "pure": Policy(EXACT),
-    # Mesh processing (float32 vertices) moves mesh-derived sizes by up to 1.9e-7, and
-    # the model's bounding statistics with them.
     "model": Policy(Tol(atol=1e-9, rtol=1e-9), overrides=(
         ("mesh_geom_size", Tol(atol=5e-7)), ("vis/stat/*", Tol(atol=2e-8, rtol=1e-9)),
         # inertia frames of the MulticolorShape meshes (static bodies): 1.8e-7 apart
@@ -399,6 +397,12 @@ PORT_INFO_KEYS = frozenset({
 # recorded by ``FBC_PHYSICS=<mode> record_goldens.py --pin``). Images may differ as much as
 # the renderer differs between runs (probes_render.compare_render_pinned).
 PINNED = Policy(Tol(atol=1e-6, rtol=1e-6))
+
+# Pins of long contact runs that MuJoCo itself computes differently on another machine: its last digits
+# differ after 20 to 200 steps, and the contacts amplify that (measured: 2.0e-3 in the block speed, 1.3e-4
+# elsewhere). They have the limits their probes have against 2.1.
+DRIFTING = PORT_POLICIES["info"]
+DRIFTING_PINS = {"native": {"info_pick_odd_n2_s3", "render_dataset_episode"}}
 
 
 def mode_differences():
