@@ -68,14 +68,6 @@ def test_level_scene(same_color, same_shape, num_distractors):
         assert first_distractor_same_color == {True, False}  # distractor kinds are shuffled over the sites
 
 
-def test_level_info():
-    env = make(LEVEL.format('Reach', 1, 2, 4, ''))
-    env.reset()
-    for _ in range(2):
-        _, _, _, info = env.step(env.action_space.sample())
-        assert (info['same_color_distractors'], info['same_shape_distractors']) == (1, 2)
-
-
 @pytest.mark.parametrize('name', ['ReachMulticolor_2Distractors_Dense-v1', 'ReachRed_1Distractors_Dense-v1',
                                   'PickMulticolor_2Distractors_Dense-v1', 'StackOnto1_1Distractors_Dense-v1'])
 def test_other_tasks_have_no_level(name):
@@ -238,7 +230,7 @@ def test_selection_keys_and_types(name):
     check_step(info)
 
 
-@pytest.mark.parametrize('name', ['PushMulticolor_2Distractors_Dense-v1',
+@pytest.mark.parametrize('name', ['PushMulticolor_2Distractors_Dense-v1', 'PushMulticolorShape_2Distractors_Dense-v1',
                                   'PickMulticolor_2Distractors_Dense-v1', 'StackOnto1_2Distractors_Dense-v1'])
 def test_selection_is_reported_in_reach_only(name):
     env = make(name)

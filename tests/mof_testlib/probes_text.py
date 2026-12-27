@@ -620,16 +620,13 @@ register("pure_mesh_assets", "pure", mesh_assets, compare=goldens.compare_withou
 register("pure_xml_text", "pure", xml_text, compare=probes_pure.compare_xml)
 register("render_language_overlay", "render", language_overlay, compare=probes_render.compare_render,
          compare_pinned=probes_render.compare_render_pinned)
-register("api_text_episodes", "api", text_episodes, compare=goldens.compare_without("reach_shape_*"),
-         compare_pinned=goldens.compare_only("reach_shape_*"))
+register("api_text_episodes", "api", text_episodes, compare=goldens.compare_without("reach_shape_*"))
 register("api_text_errors", "api", text_errors)
 # The port returns to the last good step instead (test_port.py).
 register("api_unstable_step", "api", unstable_step,
-         compare=goldens.compare_without("*/phys/*", "*/initial_qpos_equal", "Reach_MulticolorShape/*"),
-         compare_pinned=goldens.compare_only("Reach_MulticolorShape/*"))
+         compare=goldens.compare_without("*/phys/*", "*/initial_qpos_equal", "Reach_MulticolorShape/*"))
 register("api_text_pickling", "api", text_pickling)
-register("api_language_env", "api", language_env, compare=goldens.compare_without("Reach_MulticolorShape/*"),
-         compare_pinned=goldens.compare_only("Reach_MulticolorShape/*"))
+register("api_language_env", "api", language_env, compare=goldens.compare_without("Reach_MulticolorShape/*"))
 
 INFO_CONTROLLER_RUNS = {
     "reach_multicolor_n2_s0": ("Reach", "Multicolor", 2, "Dense", 0),

@@ -385,7 +385,7 @@ _MODE_REASONS = {"standard": "2.1's box-box contacts are not emulated: ",
 PORT_ONLY = frozenset({
     "init_reach_shape_n0", "init_reach_shape_n4", "init_reach_shape_train_n1", "init_reach_shape_val_n4",
     "model_reach_shape_n2", "render_shape_frontview", "render_shape_topview", "info_reach_shape_n4_s1"})
-# Probes with some such scenes: the port compares the rest with 2.1 and pins only those (their ``compare_pinned``).
+# Probes with some such scenes: the port compares the rest with 2.1 and pins the whole output.
 PARTLY_PORT_ONLY = frozenset({"api_text_episodes", "api_unstable_step", "api_language_env"})
 
 # Keys of ``info`` that 2.1 has not; the probes leave them out (test_shape_tasks.py checks them).

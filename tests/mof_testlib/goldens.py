@@ -152,13 +152,6 @@ def compare_without(*patterns):
     return compare_rest
 
 
-def compare_only(*patterns):
-    """The other half of ``compare_without``: only the keys matching ``patterns`` (for ``compare_pinned``)."""
-    def compare_part(actual_flat, golden_flat, policy):
-        return compare(*(_matching(flat, patterns, True) for flat in (actual_flat, golden_flat)), policy)
-    return compare_part
-
-
 def compare_grown(prefixes=(), **tables):
     """A probe comparison for lists the port added to: everything 2.1 has must be there unchanged. The reference
     still compares every key as it is.

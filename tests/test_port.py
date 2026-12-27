@@ -49,7 +49,8 @@ def test_blocks_start_at_rest_by_default(environment):
     np.testing.assert_array_equal(obs["desired_goal"], obs_kept["desired_goal"])
 
 
-UNSTABLE_TASKS = [("Push", "Red"), ("Pick", "Multicolor"), ("Stack", "Onto2"), ("Reach", "MulticolorShape")]
+UNSTABLE_TASKS = [("Push", "Red"), ("Pick", "Multicolor"), ("Stack", "Onto2"), ("Reach", "MulticolorShape"),
+                  ("Push", "MulticolorShape")]
 SCRIPT = ([0.5, -0.5, 0.2, 1.0], [-0.3, 0.2, -0.4, -1.0])
 
 

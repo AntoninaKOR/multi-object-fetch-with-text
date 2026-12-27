@@ -64,6 +64,7 @@ KNOWN_FAILURES = {
                     'native': _NEVER_ON_BASE},
     'stack_Onto1Fixed': {'reference': _NEVER_HELD, 'exact': _NEVER_HELD},
     'stack_Onto2': {'standard': _BASE_SHIFTS, 'native': _BASE_SHIFTS},
+    'push_shapes_rest': {'exact': "2.1's box-box contacts kick a turned cube off its place (3 of 300 objects)"},
 }
 
 
@@ -1137,11 +1138,9 @@ HELDOUT = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(sh)) for c, sh in MULTI
 
 @pytest.mark.skipif(backend.IS_REFERENCE, reason="the port has more shapes")
 def test_shapes_and_heldout_pairs_only_grew_at_the_end():
-    """The shapes of the mujoco-py 2.1 recordings keep their index and their held-out colors."""
+    """The shapes of the mujoco-py 2.1 recordings keep their index and their held-out colors (whose first 20 pairs
+    pure_instructions compares)."""
     assert MULTISHAPE_NAMES == ('sphere', 'cube', 'moon', 'star', 'pentagon', 'circle', 'triangle')
-    assert len(MULTICOLORSHAPE_HELDOUT) == 28
-    first = [shape for _, shape in MULTICOLORSHAPE_HELDOUT[:20]]
-    assert first == [shape for shape in MULTISHAPE_NAMES[:5] for _ in range(4)]
     assert MULTICOLORSHAPE_HELDOUT[20:] == (
         ('dark green', 'circle'), ('dark khaki', 'circle'), ('turquoise', 'circle'), ('red', 'circle'),
         ('orange', 'triangle'), ('yellow', 'triangle'), ('violet red', 'triangle'), ('blue', 'triangle'))

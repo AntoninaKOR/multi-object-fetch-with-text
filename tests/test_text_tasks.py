@@ -27,11 +27,12 @@ def test_the_text_tasks_are_registered():
     stack = [i for i in TEXT_IDS if i.startswith("Stack")]
     multicolor = [i for i in TEXT_IDS if "Multicolor_" in i]
     assert len(multicolor) == 3 * 5 * 2           # Reach / Push / Pick x 0-4 distractors x Sparse / Dense
-    assert len(shape) - len(LEVEL_IDS) == 5 * 2 * 3        # Reach only x (all pairs, _Train, _Val)
+    environments = ("Reach",) if backend.IS_REFERENCE else ("Reach", "Push")
+    assert len(shape) - len(LEVEL_IDS) == len(environments) * 5 * 2 * 3     # x (all pairs, _Train, _Val)
     if not backend.IS_REFERENCE:                           # with n distractors, C{c}S{s} with c + s <= n
-        assert len(LEVEL_IDS) == (1 + 3 + 6 + 10 + 15) * 2 * 3
+        assert len(LEVEL_IDS) == 2 * (1 + 3 + 6 + 10 + 15) * 2 * 3
     assert len(stack) == 4 * 5 * 6                # 4 tasks x 0-4 distractors x 6 reward types
-    assert all(i.startswith("Reach") for i in shape)
+    assert all(i.startswith(environments) for i in shape)
     steps = {"Reach": 100, "Push": 200, "Pick": 200, "Stack": 100}   # Multicolor(Shape): twice the usual
     for env_id in TEXT_IDS:
         assert gym.spec(env_id).max_episode_steps == steps[re.match("[A-Z][a-z]+", env_id)[0]], env_id

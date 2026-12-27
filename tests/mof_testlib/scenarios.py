@@ -27,7 +27,7 @@ def env_id(environment, task="Red", num_distractors=2, reward_type="Dense"):
 PARITY_KWARGS = {} if backend.IS_REFERENCE else {"zero_object_velocities": False}
 
 # Constructor arguments that 2.1's environments have not; the probes leave them out of what they record.
-PORT_ARGUMENTS = {*PARITY_KWARGS, "same_color", "same_shape"}
+PORT_ARGUMENTS = {*PARITY_KWARGS, "split", "heldout_pairs", "same_color", "same_shape"}
 
 
 def parity_info(info):

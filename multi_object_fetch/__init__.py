@@ -1,5 +1,7 @@
 from gym.envs.registration import register
 
+from multi_object_fetch.language.instructions import MULTICOLORSHAPE_ENVIRONMENTS
+
 
 for environment in ['Reach', 'Push', 'Pick']:
     for task in ['Red', 'Reddest', 'Odd', 'OddGroups', 'Multicolor', 'MulticolorShape']:
@@ -9,7 +11,7 @@ for environment in ['Reach', 'Push', 'Pick']:
                     continue
                 if task == 'OddGroups' and num_distractors < 4:  # Odd with groups needs at least 2 x 2 others.
                     continue
-                if task == 'MulticolorShape' and environment != 'Reach':  # Shapes are Reach sites only.
+                if task == 'MulticolorShape' and environment not in MULTICOLORSHAPE_ENVIRONMENTS:
                     continue
 
                 initial_qpos = {
@@ -41,18 +43,18 @@ for environment in ['Reach', 'Push', 'Pick']:
                 entry_point = 'multi_object_fetch.env:ReachEnv' if environment == 'Reach' else 'multi_object_fetch.env:ManipulateEnv'
                 # Difficulty levels: {environment}MulticolorShapeC{c}S{s}_... has exactly c distractors with the
                 # target's color (other shape), s with its shape (other color), and the rest with neither.
-                levels = [('', {})]
+                # Held-out (color, shape) pairs: _Train never shows them, _Val always instructs one.
+                levels, splits = [('', {})], [('', {})]
                 if task == 'MulticolorShape':
                     levels += [(f'C{c}S{s}', {'same_color': c, 'same_shape': s})
                                for c in range(num_distractors + 1) for s in range(num_distractors + 1 - c)]
+                    splits += [('_Train', {'split': 'train'}), ('_Val', {'split': 'val'})]
                 for level, level_kwargs in levels:
-                    # Held-out (color, shape) pairs: _Train never shows them, _Val always instructs one.
-                    for split in [None, 'train', 'val'] if task == 'MulticolorShape' else [None]:
+                    for split, split_kwargs in splits:
                         register(
-                            id=(f'{environment}{task}{level}_{num_distractors}Distractors_{reward_type}'
-                                f'{f"_{split.capitalize()}" if split else ""}-v1'),
+                            id=f'{environment}{task}{level}_{num_distractors}Distractors_{reward_type}{split}-v1',
                             entry_point=entry_point,
-                            kwargs={**kwargs, **level_kwargs, **({'split': split} if split else {})},
+                            kwargs={**kwargs, **level_kwargs, **split_kwargs},
                             max_episode_steps=max_episode_steps,
                         )
 
