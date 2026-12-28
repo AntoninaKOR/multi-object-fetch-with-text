@@ -4,14 +4,13 @@ channels:
   - defaults
 dependencies:
   - python==3.11
+  - mesalib<25.1  # OSMesa, for MUJOCO_GL=osmesa (CPU rendering); Mesa 25.1 and later have none
   - pip
   - pip:
-    - argparse
     - colormath
-    - cython<3
-    - git+https://github.com/maltemosbach/fetch-block-construction.git@master#egg=fetch_block_construction
+    - git+https://github.com/ugadiarov-la-phystech-edu/fbc.git@master#egg=fbc
     - gym<=0.17.3
-    - mujoco-py 
+    - mujoco>=4.1,<4.2
     - opencv-python
     - pynput
     - tabulate

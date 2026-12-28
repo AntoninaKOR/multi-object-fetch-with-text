@@ -41,19 +41,20 @@ for environment in ['Reach', 'Push', 'Pick']:
                     max_episode_steps *= 2
 
                 entry_point = 'multi_object_fetch.env:ReachEnv' if environment == 'Reach' else 'multi_object_fetch.env:ManipulateEnv'
-                register(
-                    id=f'{environment}{task}_{num_distractors}Distractors_{reward_type}-v1',
-                    entry_point=entry_point,
-                    kwargs=kwargs,
-                    max_episode_steps=max_episode_steps,
-                )
+                # Difficulty levels: {environment}MulticolorShapeC{c}S{s}_... has exactly c distractors with the
+                # target's color (other shape), s with its shape (other color), and the rest with neither.
+                # Held-out (color, shape) pairs: _Train never shows them, _Val always instructs one.
+                levels, splits = [('', {})], [('', {})]
                 if task == 'MulticolorShape':
-                    # Held-out (color, shape) pairs: _Train never shows them, _Val always instructs one.
-                    for split in ['train', 'val']:
+                    levels += [(f'C{c}S{s}', {'same_color': c, 'same_shape': s})
+                               for c in range(num_distractors + 1) for s in range(num_distractors + 1 - c)]
+                    splits += [('_Train', {'split': 'train'}), ('_Val', {'split': 'val'})]
+                for level, level_kwargs in levels:
+                    for split, split_kwargs in splits:
                         register(
-                            id=f'{environment}{task}_{num_distractors}Distractors_{reward_type}_{split.capitalize()}-v1',
+                            id=f'{environment}{task}{level}_{num_distractors}Distractors_{reward_type}{split}-v1',
                             entry_point=entry_point,
-                            kwargs={**kwargs, 'split': split},
+                            kwargs={**kwargs, **level_kwargs, **split_kwargs},
                             max_episode_steps=max_episode_steps,
                         )
 
@@ -61,10 +62,12 @@ for environment in ['Reach', 'Push', 'Pick']:
 # place). Distractors are extra loose blocks.
 # Staged: stepped dense reward, one floor per stage (see StackEnv.staged_reward).
 # ManiSkill: ManiSkill StackCube-v1's normalized dense reward (see StackEnv.maniskill_reward).
+# Shaped: dense reward that pays for every bit of lift, carry and centring (see shaped_stack_reward in env.py).
+# LiftRamp: Shaped's stages with a steep ramp over the first 3 cm of lift (see lift_ramp_stack_reward in env.py).
 for task in ['Onto1', 'Onto1Fixed', 'Onto2', 'Onto2Fixed']:
     tower_height = int(task[len('Onto')])
     for num_distractors in range(0, 5):
-        for reward_type in ['Sparse', 'Dense', 'Staged', 'ManiSkill']:
+        for reward_type in ['Sparse', 'Dense', 'Staged', 'ManiSkill', 'Shaped', 'LiftRamp']:
             initial_qpos = {
                 'robot0:slide0': 0.405,
                 'robot0:slide1': 0.48,

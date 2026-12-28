@@ -1,4 +1,4 @@
-from fetch_block_construction.envs.robotics.fetch.colors import get_colors
+from fbc.envs.robotics.fetch.colors import get_colors
 BASIC_COLORS = ["0 1 0", "1 1 0", "0.2 0.8 0.8", "0.8 0.2 0.8", "1.0 0.0 0.0", "0 0 0"]
 
 base = '''
@@ -25,7 +25,7 @@ base = '''
 
         <include file="{robot_file}.xml"></include>
 
-        <-- Add additional cameras -->
+        <!-- Add additional cameras -->
         <body name="frontview_camera_body" pos="0 0 0">
 				<camera euler="0. 1.0 1.571" fovy="60" name="frontview" pos="1.9 0.75 0.8"></camera>
 		</body>
@@ -52,8 +52,7 @@ base = '''
 # Mesh shapes face the frontview camera (same orientation as the camera, whose -z is the view direction).
 SHAPE_EULER = "0. 1.0 1.571"
 # Contacts of the mesh shapes' convex pieces: stiffer and harder than MuJoCo's default (solref 0.02 1, solimp 0.9
-# 0.95 0.001), so a piece touching the table or a finger at a single point (mesh collisions give one contact) does
-# not sink millimetres into it. Spheres and cubes keep the default, like the blocks: box-box collisions can add a
+# 0.95 0.001), so a piece touching the table or a finger at a single point does not sink millimetres into it. Spheres and cubes keep the default, like the blocks: box-box collisions can add a
 # contact at the table's corner, which stiff contacts turn into a kick.
 STIFF_CONTACT = 'solref="0.004 1" solimp="0.99 0.999 0.001"'
 # Contact buffers for the many convex pieces of MulticolorShape objects.
@@ -83,20 +82,25 @@ def shape_object_geoms(name, shape, object_size, pieces, extra=""):
 
 
 def shape_object_body(i, shape_objects, object_size):
-    """object{i} with every MulticolorShape shape: the cube collides and shows (like a block); the env switches
-    shapes per episode via geom_contype/conaffinity, rgba and group, and sets the body's mass and inertia."""
+    """object{i} with every MulticolorShape shape; the cube shows (like a block), the drawn meshes never collide. The
+    env switches shapes via geom_contype/conaffinity, rgba and group, and sets the body's mass and inertia. The
+    geoms that collide as another shape are written as colliding, for the env to switch off before the first step:
+    MuJoCo builds a mesh's convex hull, and lets a body collide, only for geoms that collide when compiled. For the
+    same reason the inertial frame is written off the body's: for a body compiled with a centered mass MuJoCo takes
+    a diagonal mass matrix from then on, which is wrong for the shapes with an off-center one."""
     name = f"object{i}"
-    hidden = ' contype="0" conaffinity="0" group="3" rgba="1 1 1 0"'
+    hidden = ' group="3" rgba="1 1 1 0"'
     geoms = [shape_object_geoms(name, "sphere", object_size, (), hidden),
              shape_object_geoms(name, "cube", object_size, (), ' rgba="1 1 1 1"')]
     for shape, (_, pieces) in shape_objects.items():
-        geoms.append(f'<geom name="{name}:{shape}" type="mesh" mesh="shape_{shape}"{hidden}></geom>')
+        geoms.append(f'<geom name="{name}:{shape}" type="mesh" mesh="shape_{shape}" contype="0" conaffinity="0"'
+                     f'{hidden}></geom>')
         geoms.append(shape_object_geoms(name, shape, object_size, pieces, hidden))
-    # The 2 kg block's inertia; replaced per shape.
+    # The 2 kg block's inertia in an arbitrary frame; replaced per shape.
     inertia = 2 * (2 * object_size) ** 2 / 6
     return f'''<body name="{name}" pos="0.025 0.025 0.025">
         <joint name="{name}:joint" type="free" damping="0.01"></joint>
-        <inertial pos="0 0 0" mass="2" diaginertia="{inertia} {inertia} {inertia}"></inertial>
+        <inertial pos="0 0 0.01" quat="1 1 0 0" mass="2" diaginertia="{inertia} {inertia} {inertia}"></inertial>
         {"".join(geoms)}
         <site name="{name}" pos="0 0 0" size="0.02 0.02 0.02" rgba="1 0 0 0" type="sphere"></site>
     </body>'''

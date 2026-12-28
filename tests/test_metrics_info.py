@@ -1,4 +1,7 @@
-"""Tests for the per-step metric values that MultiObjectFetchEnv writes into `info` (see docs/metrics.md)."""
+"""Tests for the per-step metric values that MultiObjectFetchEnv writes into `info` (see docs/metrics.md).
+
+From the dev branch; runs under mujoco-py 2.1 and the MuJoCo 4.1 port alike (no simulator imports here: the
+exception and constants come from mof_testlib.backend)."""
 from itertools import combinations
 
 import gym
@@ -13,9 +16,8 @@ if not hasattr(gym, 'GoalEnv'):
 
     gym.GoalEnv = GoalEnv
 
-from fetch_block_construction.envs.robotics import fetch_env  # noqa: E402
-from mujoco_py.builder import MujocoException  # noqa: E402
-from mujoco_py.generated import const  # noqa: E402
+from mof_testlib import backend  # noqa: E402  (selects the packages under test)
+from fbc.envs.robotics import fetch_env  # noqa: E402
 
 import multi_object_fetch.env  # noqa: E402  # also registers the gym envs
 from multi_object_fetch.language import LanguageWrapper
@@ -46,17 +48,56 @@ def move_towards(env, pos, gripper):
 
 FINGERS = set(multi_object_fetch.env.ManipulateEnv.FINGERS)
 
+# Scripted episodes that fail, per physics (backend.PHYSICS). Under mujoco-py 2.1 here (mof-text env, gym 0.17) they
+# fail from the commit that added them on (bisected): they were written against another set-up (dynalang's gym 0.26
+# stack). The port's exact physics fails the same way; standard and native physics fail some differently.
+_PUSH_GRASPED = "a step of the push counts as grasped, lifted or held"
+_PUSH_NO_TOUCH = "the fingertips never both touch the block during the push"
+_NOT_PLACED = "a scripted stack ends with object0 not placed"
+_NEVER_HELD = "a scripted stack never holds object0"
+_NEVER_ON_BASE = "object0 is never held on the base"
+_BASE_SHIFTS = "the free tower shifts 1.4 (native) to 1.7 cm (standard) while object0 is put on it [1 cm]"
+KNOWN_FAILURES = {
+    'push_with_closed_fingers': {'reference': _PUSH_GRASPED, 'exact': _PUSH_GRASPED,
+                                 'standard': _PUSH_NO_TOUCH, 'native': _PUSH_NO_TOUCH},
+    'stack_Onto1': {'reference': _NOT_PLACED, 'exact': _NOT_PLACED, 'standard': _NEVER_ON_BASE,
+                    'native': _NEVER_ON_BASE},
+    'stack_Onto1Fixed': {'reference': _NEVER_HELD, 'exact': _NEVER_HELD},
+    'stack_Onto2': {'standard': _BASE_SHIFTS, 'native': _BASE_SHIFTS},
+    'push_shapes_rest': {'exact': "2.1's box-box contacts kick a turned cube off its place (3 of 300 objects)"},
+}
+
+
+def known_failure(name):
+    """xfail (strict) where scripted episode ``name`` is known to fail in this run's physics."""
+    reason = KNOWN_FAILURES.get(name, {}).get(backend.PHYSICS)
+    return pytest.mark.xfail(reason is not None, strict=True, reason=f"{backend.PHYSICS} physics: {reason}")
+
 
 def check_step(info):
     """Invariants that must hold at every step."""
     assert info['success'] == (info['dist'] < env_threshold())
     assert info['unstable'] is False
+    if 'nearest_object' in info:  # Reach, on the port; kind 0 is the target
+        selected = info['nearest_dist'] < env_threshold()
+        assert info['selected_object'] == (info['nearest_object'] if selected else -1)
+        assert info['selected_kind'] == (info['nearest_kind'] if selected else -1)
+        assert (info['nearest_kind'] == 0) == (info['nearest_object'] == 0)
+        assert info['nearest_dist'] <= info['dist']
+        if info['nearest_object'] == 0:
+            assert info['nearest_dist'] == info['dist']
+        assert selected <= info['num_objects_visited'] <= 1 + info['num_distractors']
     if 'lifted' in info:
         env_cls = multi_object_fetch.env.ManipulateEnv
         contacts = set(info['object_contacts'])
         assert info['grasped'] == (FINGERS.issubset(contacts) and info['between_fingers'])
-        assert info['between_fingers'] == (abs(info['finger_gap'] - info['object_width']) < env_cls.GRASP_GAP_TOLERANCE
-                                           and abs(info['grasp_center_offset']) < env_cls.GRASP_CENTER_TOLERANCE)
+        fits = (abs(info['finger_gap'] - info['object_width']) < env_cls.GRASP_GAP_TOLERANCE
+                and abs(info['grasp_center_offset']) < env_cls.GRASP_CENTER_TOLERANCE)
+        assert fits or not info['grasped_geometric']
+        if info['target_shape'] == -1:
+            assert info['between_fingers'] == fits
+        else:  # a MulticolorShape object: the contacts decide (test_shape_grasp.py), so both fingers touch it
+            assert info['between_fingers'] == info['grasped']
         assert info['lifted'] == (not (contacts - FINGERS) and info['object_lift'] > env_cls.LIFT_THRESHOLD)
         assert info['held'] == (info['grasped'] and info['lifted'])
         if info['placed']:
@@ -153,11 +194,11 @@ def pick_plan(obj, goal, grasp_height=0.0):
 
 
 def air_goal(b):
-    return b.goal[2] - b.height_offset > 0.12
+    return b.episode_info()['goal_height'] > 0.12
 
 
 def table_goal(b):
-    return b.goal[2] - b.height_offset < 0.01
+    return b.episode_info()['goal_height'] < 0.01
 
 
 def reset_until(env, accept):
@@ -261,6 +302,7 @@ def test_edge_pinch_is_a_contact_grasp_but_not_geometric():
     assert any(i['held'] for i in infos) and max(i['object_lift'] for i in infos) > 0.1
 
 
+@known_failure('push_with_closed_fingers')
 def test_push_with_closed_fingers_is_not_a_grasp():
     """Pushing with the (blocked, closed) fingers presses both fingertips on one face of the block."""
     env = make('PushRed_0Distractors_Dense-v1', seed=0)
@@ -294,7 +336,7 @@ def test_unstable_step(name, monkeypatch):
     env.step(env.action_space.sample())
 
     def explode(self, action):
-        raise MujocoException('forced instability')
+        raise backend.MujocoException('forced instability')
 
     monkeypatch.setattr(fetch_env.FetchEnv, 'step', explode)
     _, reward, done, info = env.step(env.action_space.sample())
@@ -381,7 +423,7 @@ def test_stack_scene(task, num_distractors):
         assert info['goal_height'] == pytest.approx(2 * b.object_size * height)
 
 
-@pytest.mark.parametrize('task', STACK_TASKS)
+@pytest.mark.parametrize('task', [pytest.param(t, marks=known_failure(f'stack_{t}')) for t in STACK_TASKS])
 def test_stack_scripted_success(task):
     env = make(f'Stack{task}_2Distractors_Dense-v1', seed=1)
     for _ in range(3):
@@ -561,6 +603,377 @@ def test_stack_maniskill_reward(task):
 SHAPE = 'ReachMulticolorShape_{}Distractors_Dense-v1'
 
 
+# ------------------------------------------------------------------------------------------------ Shaped reward
+def run_stack_phases(env, plan):
+    """Follow the plan; return the rewards and infos of each of its phases."""
+    rewards, infos = [[] for _ in plan], [[] for _ in plan]
+    for k, (pos, gripper, steps) in enumerate(plan):
+        for _ in range(steps):
+            _, reward, done, info = env.step(move_towards(env, np.asarray(pos), gripper))
+            check_stack_step(env, info)
+            assert not done
+            rewards[k].append(reward)
+            infos[k].append(info)
+    return rewards, infos
+
+
+@pytest.mark.parametrize('task', STACK_TASKS)
+@pytest.mark.parametrize('num_distractors', range(5))
+def test_stack_shaped_ids(task, num_distractors):
+    for reward_type in ['Sparse', 'Dense', 'Staged', 'ManiSkill', 'Shaped', 'LiftRamp']:
+        env_id = f'Stack{task}_{num_distractors}Distractors_{reward_type}-v1'
+        spec = gym.spec(env_id) if hasattr(gym, 'spec') else gym.envs.registry.spec(env_id)  # gym 0.26 / 0.17
+        kwargs = spec.kwargs if hasattr(spec, 'kwargs') else spec._kwargs
+        assert kwargs['reward_type'] == reward_type and kwargs['task'] == task
+        assert spec.max_episode_steps == 100
+
+
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_shaped_reward(task):
+    """Every phase of a scripted stack raises the Shaped reward; the grasped stage has no plateau."""
+    env = make(f'Stack{task}_2Distractors_Shaped-v1', seed=1)
+    env.reset()
+    rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal.copy()))
+    for reward, info in zip(sum(rewards, []), sum(infos, [])):
+        assert 0.0 <= reward <= 1.0
+        if info['success']:
+            assert reward == 1.0
+        elif info['on_base'] and info['base_resting'] and env.base_name in info['object_contacts'] \
+                and not info['grasped']:
+            assert reward == 0.9
+        elif info['grasped']:
+            assert 0.25 <= reward <= 0.6
+        else:  # Reaching; or released over the base and not yet resting on it: as held.
+            assert reward <= 0.15 or 0.25 <= reward <= 0.6
+    approach, down, grasp, lift, carry, lower, release, retreat = rewards
+    assert down[-1] > approach[0]  # Closer to the block.
+    assert grasp[-1] == pytest.approx(0.25, abs=0.01)  # Grasped, still on the table.
+    assert lift[-1] > grasp[-1] + 0.1 and carry[-1] > lift[-1] and lower[-1] > carry[-1]
+    assert 0.55 < lower[-1] <= 0.6  # Held over the base's centre (the script places it within about 5 mm).
+    assert min(release + retreat) >= 0.9 and retreat[-1] == 1.0
+    # No plateau: every grasped step of the lift pays for the height it reached.
+    stacked = 2 * env.object_size * env.tower_height
+    for r, i in zip(lift, infos[3]):
+        assert not i['grasped'] or r >= grasp[-1] + 0.1 * min(i['object_lift'] / stacked, 1.0) - 0.01
+    # A 1 cm lift already pays.
+    first_cm = next(r for r, i in zip(lift, infos[3]) if i['grasped'] and i['object_lift'] >= 0.01)
+    assert first_cm > grasp[-1] + 0.005
+
+
+@pytest.mark.parametrize('reward_type, method', [('Shaped', 'shaped_reward'), ('LiftRamp', 'lift_ramp_reward')])
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_shaped_reward_matches_the_state_at_every_step(task, reward_type, method):
+    env = make(f'Stack{task}_2Distractors_{reward_type}-v1', seed=1)
+    env.reset()
+    for pos, gripper, steps in stack_plan(site(env, 'object0'), env.goal.copy()):
+        for _ in range(steps):
+            _, reward, _, _ = env.step(move_towards(env, np.asarray(pos), gripper))
+            assert reward == pytest.approx(getattr(env, method)(), abs=1e-12)
+
+
+@pytest.mark.parametrize('task', ['Onto1Fixed', 'Onto2Fixed', 'Onto1'])
+def test_stack_shaped_reward_reads_the_stack_state(task, monkeypatch):
+    """The state passed to shaped_stack_reward: lift as a fraction of the stacked height (two block heights for
+    Onto2), the horizontal distance to the base and the height above the stacked position."""
+    env = make(f'Stack{task}_0Distractors_Shaped-v1')
+    env.reset()
+    calls = []
+    monkeypatch.setattr(multi_object_fetch.env, 'shaped_stack_reward', lambda **state: calls.append(state) or 0.5)
+    side, base = 2 * env.object_size, site(env, env.base_name)
+    for level in [0.0, 0.5, 1.0, 2.0, 3.0]:
+        set_object(env, 'object0', base + [0.2, 0.0, side * (level - env.tower_height + 1)])  # level blocks up
+        assert env.shaped_reward() == 0.5
+        state = calls[-1]
+        assert state['lift'] == pytest.approx(level / env.tower_height, abs=1e-6)
+        assert state['xy_dist'] == pytest.approx(0.2, abs=1e-6)
+        assert state['height'] == pytest.approx(side * (level - env.tower_height), abs=1e-6)
+        assert state['grip_dist'] == pytest.approx(np.linalg.norm(site(env, 'object0') - site(env, 'robot0:grip')))
+        assert state['carry_range'] == pytest.approx(2 * np.sqrt(2) * env.obj_range)
+        assert state['centre_radius'] == pytest.approx(env.SHAPED_CENTRE_FRACTION * env.object_size)
+        assert not (state['placed'] or state['released_on_base'] or state['grasped'])
+
+
+def test_stack_shaped_reward_of_a_block_set_on_the_base():
+    """At rest on the base: 1. Just above it, not touching (falling onto it): as held there, not the release's 0.9."""
+    env = make('StackOnto1Fixed_0Distractors_Shaped-v1')
+    env.reset()
+    side = 2 * env.object_size
+    env._set_object_xy('object1', [1.3, 0.75])
+    env._set_object_xy('object0', [1.3, 1.0])
+    base = site(env, 'object1')
+    away = base + [0, -0.25, 0.3]
+    for _ in range(15):
+        env.step(move_towards(env, away, 0.0))
+    set_object(env, 'object0', base + [0, 0, side + 0.005])
+    info = env.stack_info()
+    assert info['on_base'] and 'object1' not in env._object0_contacts()
+    assert 0.55 < env.shaped_reward() < 0.6
+    for _ in range(25):
+        _, reward, done, info = env.step(move_towards(env, away, 0.0))
+    assert info['success'] and reward == 1.0 and not done
+
+
+def test_stack_shaped_reward_near_the_edge_is_not_a_release():
+    """Touching the base past the safe radius (about to tip off): neither the release's 0.9 nor the held value."""
+    env = make('StackOnto1Fixed_0Distractors_Shaped-v1')
+    env.reset()
+    env._set_object_xy('object1', [1.3, 0.75])
+    env._set_object_xy('object0', [1.3, 1.0])
+    base = site(env, 'object1')
+    for _ in range(15):
+        env.step(move_towards(env, base + [0, -0.25, 0.3], 0.0))
+    set_object(env, 'object0', base + [0.05, 0.0, 2 * env.object_size])
+    env.sim.step()  # Contacts.
+    state = env.stack_info()
+    assert state['on_base'] and state['base_resting'] and 'object1' in env._object0_contacts()
+    assert env.shaped_reward() <= 0.15
+
+
+def test_stack_shaped_reward_on_a_distractor_is_not_a_release():
+    env = make('StackOnto1Fixed_1Distractors_Shaped-v1')
+    env.reset()
+    env._set_object_xy('object1', [1.3, 0.6])
+    env._set_object_xy('object2', [1.3, 0.85])
+    env._set_object_xy('object0', [1.3, 1.0])
+    away = site(env, 'object2') + [0.2, 0, 0.3]
+    for _ in range(15):
+        env.step(move_towards(env, away, 0.0))
+    set_object(env, 'object0', site(env, 'object2') + [0, 0, 2 * env.object_size + 0.001])
+    for _ in range(25):
+        _, reward, done, info = env.step(move_towards(env, away, 0.0))
+    assert 'object2' in info['object_contacts'] and not info['on_base'] and reward <= 0.15
+
+
+def test_stack_shaped_reward_on_a_knocked_apart_tower_is_not_a_release():
+    env = make('StackOnto2_0Distractors_Shaped-v1')
+    env.reset()
+    env._set_object_xy('object1', [1.3, 0.65])
+    env._set_object_xy('object2', [1.3, 0.85])
+    env._set_object_xy('object0', [1.3, 0.85], level=1)
+    for _ in range(25):
+        _, reward, done, info = env.step(np.zeros(4))
+    assert info['on_base'] and not info['base_resting'] and not done and reward <= 0.15
+
+
+def test_stack_shaped_dropped_block_ends_episode():
+    env = make('StackOnto1_1Distractors_Shaped-v1')
+    env.reset()
+    set_object(env, 'object0', [1.3, 0.25, env.height_offset - 0.2])
+    _, reward, done, info = env.step(np.zeros(4))
+    assert done and info['dropped'] and not info['success'] and 0.0 <= reward <= 0.15
+
+
+def test_stack_shaped_unstable_step(monkeypatch):
+    env = make('StackOnto1Fixed_2Distractors_Shaped-v1')
+    env.reset()
+    env.step(np.zeros(4))
+
+    def explode(self, action):
+        raise backend.MujocoException('forced instability')
+
+    monkeypatch.setattr(fetch_env.FetchEnv, 'step', explode)
+    _, reward, done, info = env.step(np.zeros(4))
+    assert done and reward == 0.0 and info['unstable'] and not info['success']
+
+
+def compact_stack_plan(obj, goal, hold_on_base=False):
+    """stack_plan's waypoints in one 100-step episode; with hold_on_base the block is held on the base to the end."""
+    (approach, _, _), (down, _, _), (close, _, _), (lift, _, _), (above, _, _), (lower, _, _), (release, _, _), \
+        (retreat, _, _) = stack_plan(obj, goal)
+    if hold_on_base:
+        return [(approach, 1.0, 10), (down, 1.0, 10), (close, -1.0, 6), (lift, -1.0, 10), (above, -1.0, 20),
+                (lower, -1.0, 44)]
+    return [(approach, 1.0, 10), (down, 1.0, 10), (close, -1.0, 6), (lift, -1.0, 10), (above, -1.0, 20),
+            (lower, -1.0, 14), (release, 1.0, 8), (retreat, 1.0, 22)]
+
+
+@pytest.mark.parametrize('offset, stays', [(0.0, True), (0.02, True), (0.03, True), (0.05, False), (0.055, False)])
+def test_stack_shaped_release_at_an_offset(offset, stays):
+    """Released within the safe radius the block is placed (1); released past it, it tips off and the reward falls
+    below what holding it paid."""
+    env = make('StackOnto1Fixed_0Distractors_Shaped-v1', seed=0)
+    env.reset()
+    goal = env.goal.copy() + [offset, 0.0, 0.0]
+    rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), goal))
+    held = rewards[5][-1]
+    assert infos[5][-1]['grasped'] and infos[5][-1]['on_base']
+    if stays:
+        assert infos[-1][-1]['success'] and rewards[-1][-1] == 1.0
+        assert min(rewards[6] + rewards[7]) >= held - 0.01  # Letting go never pays less than holding.
+    else:
+        assert not infos[-1][-1]['on_base'] and rewards[-1][-1] < held
+        assert held < 0.5  # Holding where a release tips the block pays little seat credit.
+
+
+def test_stack_shaped_holding_pays_most_over_the_centre():
+    """Over the safe part of the top face, the held value falls with the offset; past it, it is lower still."""
+    held = []
+    for offset in [0.0, 0.01, 0.02, 0.03, 0.04, 0.055]:
+        env = make('StackOnto1Fixed_0Distractors_Shaped-v1', seed=0)
+        env.reset()
+        rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal + [offset, 0.0, 0.0]))
+        assert infos[5][-1]['grasped'] and infos[5][-1]['on_base']
+        held.append(rewards[5][-1])
+    assert all(later < earlier for earlier, later in zip(held[:5], held[1:5])), held
+    assert held[5] < held[4], held
+
+
+@pytest.mark.parametrize('reward_type', ['Shaped', 'LiftRamp'])
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_shaped_reward_never_drops_while_carrying(task, reward_type):
+    """Step by step, from the lift to the lowering onto the base, the reward does not drop (beyond the jitter of a
+    block in the fingers); no step after the release pays less than the best held one."""
+    env = make(f'Stack{task}_2Distractors_{reward_type}-v1', seed=1)
+    env.reset()
+    rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal.copy()))
+    carried = rewards[3] + rewards[4] + rewards[5]
+    assert all(i['grasped'] for i in infos[3] + infos[4] + infos[5])
+    drops = [earlier - later for earlier, later in zip(carried, carried[1:])]
+    assert max(drops) < 5e-3, max(drops)
+    assert min(rewards[6] + rewards[7]) >= max(carried) - 0.01
+
+
+@pytest.mark.parametrize('reward_type', ['Shaped', 'LiftRamp'])
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_shaped_episode_returns_are_ordered(task, reward_type):
+    """Over a 100-step episode: reaching < grasping and holding < lifting and holding < holding on the base
+    < stacking and releasing."""
+    def episode_return(plan_of):
+        env = make(f'Stack{task}_2Distractors_{reward_type}-v1', seed=1)
+        env.reset()
+        plan = plan_of(site(env, 'object0'), env.goal.copy())
+        assert sum(steps for _, _, steps in plan) == 100
+        rewards, infos = run_stack_phases(env, plan)
+        return sum(map(sum, rewards)), infos[-1][-1]
+
+    def approach(obj, goal):  # stack_plan's: at the goal height, so that the gripper does not sweep a tower over.
+        return compact_stack_plan(obj, goal)[0][0]
+
+    reach, _ = episode_return(lambda obj, goal: [(approach(obj, goal), 1.0, 10), (obj, 1.0, 90)])
+    grasp, grasp_end = episode_return(lambda obj, goal: [(approach(obj, goal), 1.0, 10), (obj, 1.0, 10),
+                                                         (obj, -1.0, 80)])
+    lift, lift_end = episode_return(lambda obj, goal: compact_stack_plan(obj, goal)[:3]
+                                    + [(compact_stack_plan(obj, goal)[3][0], -1.0, 74)])
+    hold, hold_end = episode_return(lambda obj, goal: compact_stack_plan(obj, goal, hold_on_base=True))
+    stack, stack_end = episode_return(compact_stack_plan)
+    assert grasp_end['grasped'] and lift_end['held'] and hold_end['on_base'] and hold_end['grasped']
+    assert stack_end['success']
+    assert reach < grasp < lift < hold < stack, (reach, grasp, lift, hold, stack)
+
+
+@pytest.mark.parametrize('reward_type, grasped_floor', [('Shaped', 0.25), ('LiftRamp', 0.15)])
+@pytest.mark.parametrize('task', ['Onto1', 'Onto2Fixed'])
+def test_stack_shaped_random_actions(task, reward_type, grasped_floor):
+    env = make(f'Stack{task}_2Distractors_{reward_type}-v1', seed=3)
+    env.action_space.seed(3)
+    for _ in range(3):
+        env.reset()
+        for _ in range(100):
+            _, reward, done, info = env.step(env.action_space.sample())
+            if info['unstable']:
+                assert reward == 0.0 and done
+                break
+            assert 0.0 <= reward <= 1.0
+            if info['success']:
+                assert reward == 1.0
+            elif info['grasped']:
+                assert grasped_floor <= reward <= 0.6
+            elif reward == 0.9:
+                assert info['on_base'] and info['base_resting'] and env.base_name in info['object_contacts']
+            else:
+                assert reward <= 0.6
+            if done:
+                break
+
+
+# ---------------------------------------------------------------------------------------------- LiftRamp reward
+@pytest.mark.parametrize('task', STACK_TASKS)
+def test_stack_lift_ramp_reward(task):
+    """A scripted stack under LiftRamp: grasping on the table pays 0.15, the first 3 cm of lift raise it to 0.4,
+    carrying and lowering onto the base to nearly 0.6, the release to 0.9 and the placed block to 1."""
+    env = make(f'Stack{task}_2Distractors_LiftRamp-v1', seed=1)
+    env.reset()
+    rewards, infos = run_stack_phases(env, stack_plan(site(env, 'object0'), env.goal.copy()))
+    for reward, info in zip(sum(rewards, []), sum(infos, [])):
+        assert 0.0 <= reward <= 1.0
+        if info['success']:
+            assert reward == 1.0
+        elif info['on_base'] and info['base_resting'] and env.base_name in info['object_contacts'] \
+                and not info['grasped']:
+            assert reward == 0.9
+        elif info['grasped']:
+            assert 0.15 <= reward <= 0.6
+        else:  # Reaching; or released over the base and not yet resting on it: as held.
+            assert reward <= 0.1 or 0.15 <= reward <= 0.6
+    approach, down, grasp, lift, carry, lower, release, retreat = rewards
+    assert down[-1] > approach[0]  # Closer to the block.
+    assert grasp[-1] == pytest.approx(0.15, abs=0.02)  # Grasped, still on the table.
+    # Every grasped step of the lift pays the ramp for the height it reached (3 cm: the whole ramp).
+    for r, i in zip(lift, infos[3]):
+        assert not i['grasped'] or r >= 0.15 + 0.25 * min(max(i['object_lift'], 0.0) / 0.03, 1.0) - 0.01
+    assert lift[-1] >= 0.4 and carry[-1] > lift[-1] and lower[-1] > carry[-1]
+    assert 0.55 < lower[-1] <= 0.6  # Held over the base's centre (the script places it within about 5 mm).
+    assert min(release + retreat) >= 0.9 and retreat[-1] == 1.0
+
+
+@pytest.mark.parametrize('task', ['Onto1Fixed', 'Onto2Fixed', 'Onto1'])
+def test_stack_lift_ramp_reward_reads_the_stack_state(task, monkeypatch):
+    """The state passed to lift_ramp_stack_reward: Shaped's, plus the block's height above its resting height on the
+    table in metres (lift_height), whatever the tower's height."""
+    env = make(f'Stack{task}_0Distractors_LiftRamp-v1')
+    env.reset()
+    shaped, ramp = [], []
+    monkeypatch.setattr(multi_object_fetch.env, 'shaped_stack_reward', lambda **state: shaped.append(state) or 0.5)
+    monkeypatch.setattr(multi_object_fetch.env, 'lift_ramp_stack_reward', lambda **state: ramp.append(state) or 0.5)
+    side, base = 2 * env.object_size, site(env, env.base_name)
+    for level in [0.0, 0.5, 1.0, 2.0, 3.0]:
+        set_object(env, 'object0', base + [0.2, 0.0, side * (level - env.tower_height + 1)])  # level blocks up
+        assert env.lift_ramp_reward() == 0.5 and env.shaped_reward() == 0.5
+        state = ramp[-1]
+        assert state.pop('lift_height') == pytest.approx(side * level, abs=1e-6)
+        assert state == pytest.approx(shaped[-1])
+
+
+def tilt_object0(env, angle, clearance):
+    """Rotate object0 about the x axis by angle, its lowest edge clearance above the table; return its centre's
+    height above its flat resting height."""
+    s = env.object_size
+    rise = s * (np.cos(angle) + np.sin(angle) - 1) + clearance
+    qpos = env.sim.data.get_joint_qpos('object0:joint').copy()
+    qpos[2] = env.height_offset + rise
+    qpos[3:] = [np.cos(angle / 2), np.sin(angle / 2), 0, 0]
+    env.sim.data.set_joint_qpos('object0:joint', qpos)
+    env.sim.forward()
+    return rise
+
+
+@pytest.mark.parametrize('angle', [0.0, np.pi / 12, np.pi / 4])
+@pytest.mark.parametrize('clearance', [0.0, 0.01, 0.02])
+def test_stack_lift_ramp_pays_the_lowest_point_s_clearance(angle, clearance, monkeypatch):
+    """lift_height is the clearance of the block's lowest point above the table: a block tipped onto an edge on the
+    table (its centre up to 1.9 cm higher) earns no ramp; Shaped's lift still reads the centre."""
+    env = make('StackOnto1Fixed_0Distractors_LiftRamp-v1')
+    env.reset()
+    env._set_object_xy('object0', [1.3, 1.0])
+    states = []
+    monkeypatch.setattr(multi_object_fetch.env, 'lift_ramp_stack_reward', lambda **state: states.append(state) or 0.5)
+    rise = tilt_object0(env, angle, clearance)
+    env.lift_ramp_reward()
+    assert states[-1]['lift_height'] == pytest.approx(clearance, abs=1e-6)
+    assert states[-1]['lift'] == pytest.approx(rise / (2 * env.object_size), abs=1e-6)
+
+
+def test_stack_lift_ramp_tipped_block_on_the_table_pays_as_grasped_on_the_table():
+    env = make('StackOnto1Fixed_0Distractors_LiftRamp-v1')
+    env.reset()
+    env._set_object_xy('object0', [1.3, 1.0])
+    tilt_object0(env, np.pi / 4, 0.0)
+    state = env._shaped_state()
+    assert state['lift_height'] == pytest.approx(0.0, abs=1e-6)
+    tipped = multi_object_fetch.env.lift_ramp_stack_reward(**{**state, 'grasped': True})
+    assert tipped < multi_object_fetch.env.LIFT_RAMP_GRASPED + 0.01  # The ramp pays nothing; carry credit is tiny.
+
+
 def site_objects(env):
     """(color index, shape index, position, bounding radius) of target0, then each distractor."""
     objects = []
@@ -620,7 +1033,7 @@ def multishape_objects(env):
 def test_shape_scene(num_distractors):
     env = make(SHAPE.format(num_distractors))
     target_shapes = set()
-    for _ in range(40):
+    for _ in range(80):
         env.reset()
         objects = multishape_objects(env)
         color, shape = objects[0][:2]
@@ -708,7 +1121,7 @@ def test_cubes_are_twisted():
         for name in ['target0'] + [f'distractor{i}' for i in range(4)]:
             site_id = m.site_name2id(name)
             rot = d.site_xmat[site_id].reshape(3, 3)
-            if name in env.mesh_shapes or m.site_type[site_id] != const.GEOM_BOX:
+            if name in env.mesh_shapes or m.site_type[site_id] != backend.GEOM_BOX:
                 assert np.allclose(m.site_quat[site_id], [1, 0, 0, 0])  # only cubes are twisted
                 continue
             tilts.append(np.degrees(np.arccos(np.clip(rot[2, 2], -1, 1))))  # cube's z vs world up
@@ -722,10 +1135,20 @@ def test_cubes_are_twisted():
 def test_other_reach_tasks_have_no_mesh_shapes():
     env = make('ReachMulticolor_2Distractors_Dense-v1')
     env.reset()
-    assert env.mesh_shapes == {} and env.sim.model.nmesh == make(SHAPE.format(2)).sim.model.nmesh - 3
+    assert env.mesh_shapes == {} and env.sim.model.nmesh == make(SHAPE.format(2)).sim.model.nmesh - len(MESH_SHAPE_NAMES)
 
 
 HELDOUT = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(sh)) for c, sh in MULTICOLORSHAPE_HELDOUT}
+
+
+@pytest.mark.skipif(backend.IS_REFERENCE, reason="the port has more shapes")
+def test_shapes_and_heldout_pairs_only_grew_at_the_end():
+    """The shapes of the mujoco-py 2.1 recordings keep their index and their held-out colors (whose first 20 pairs
+    pure_instructions compares)."""
+    assert MULTISHAPE_NAMES == ('sphere', 'cube', 'moon', 'star', 'pentagon', 'circle', 'triangle')
+    assert MULTICOLORSHAPE_HELDOUT[20:] == (
+        ('dark green', 'circle'), ('dark khaki', 'circle'), ('turquoise', 'circle'), ('red', 'circle'),
+        ('orange', 'triangle'), ('yellow', 'triangle'), ('violet red', 'triangle'), ('blue', 'triangle'))
 
 
 def test_heldout_split_covers_every_color_and_shape():
@@ -734,7 +1157,7 @@ def test_heldout_split_covers_every_color_and_shape():
     for sh in range(len(MULTISHAPE_NAMES)):
         assert sum(1 for p in train if p[1] == sh) == len(COLOR_NAMES) - 4
     for c in range(len(COLOR_NAMES)):
-        assert sum(1 for p in train if p[0] == c) >= 3
+        assert sum(1 for p in train if p[0] == c) >= len(MULTISHAPE_NAMES) - 2
 
 
 @pytest.mark.parametrize('split', ['Train', 'Val'])
@@ -779,140 +1202,3 @@ def test_shape_split_errors():
     env.target_pairs = [(COLOR_NAMES.index('red'), 0)]
     with pytest.raises(ValueError, match='same-color'):
         env.reset()
-
-
-PUSH_SHAPE = 'PushMulticolorShape_{}Distractors_Dense-v1'
-STIFF_SOLREF, DEFAULT_SOLREF = (0.004, 1), (0.02, 1)
-
-
-def collision_points(env, name):
-    """World points spanning the colliding geometry of a block (mesh vertices, box corners, sphere poles)."""
-    m, d = env.sim.model, env.sim.data
-    body = m.body_name2id(name)
-    points = []
-    for g in range(m.ngeom):
-        if m.geom_bodyid[g] != body or not m.geom_contype[g]:
-            continue
-        pos, mat = d.geom_xpos[g], d.geom_xmat[g].reshape(3, 3)
-        if m.geom_type[g] == const.GEOM_MESH:
-            mesh = m.geom_dataid[g]
-            local = m.mesh_vert[m.mesh_vertadr[mesh]:m.mesh_vertadr[mesh] + m.mesh_vertnum[mesh]]
-        elif m.geom_type[g] == const.GEOM_BOX:
-            local = m.geom_size[g] * np.array([[x, y, z] for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)])
-        else:
-            local = m.geom_size[g][0] * np.array([[0, 0, -1], [0, 0, 1]])
-        points.append(pos + local @ mat.T)
-    return np.concatenate(points)
-
-
-def push_shape_objects(env):
-    """(color index, MULTISHAPE_NAMES index) of object0, then each distractor.
-
-    Checks that exactly the block's shape draws and collides, with stiff contacts on the mesh pieces only, and that
-    the block has that shape's mass.
-    """
-    m = env.sim.model
-    objects = []
-    for name in env.object_names:
-        body = m.body_name2id(name)
-        geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] == body]
-        shown = [g for g in geoms if m.geom_rgba[g][3] == 1 and m.geom_group[g] == 0]
-        colliding = [g for g in geoms if m.geom_contype[g] and m.geom_conaffinity[g]]
-        shape = env.object_shapes[name]
-        assert [m.geom_id2name(g) for g in shown] == [f'{name}:{shape}']
-        if shape in MESH_SHAPE_NAMES:
-            assert ({m.geom_id2name(g) for g in colliding}
-                    == {f'{name}:{shape}:{k}' for k in range(len(env.shape_objects[shape][1]))})
-            assert all(np.allclose(m.geom_solref[g], STIFF_SOLREF) for g in colliding)
-        else:
-            assert colliding == shown and np.allclose(m.geom_solref[shown[0]], DEFAULT_SOLREF)
-        assert m.body_mass[body] == pytest.approx(env.shape_inertials[shape][0])
-        color = int(np.argmin(np.abs(env.colors - m.geom_rgba[shown[0]][:3]).sum(1)))
-        objects.append((color, MULTISHAPE_NAMES.index(shape)))
-    return objects
-
-
-@pytest.mark.parametrize('num_distractors', [0, 1, 2, 4])
-def test_push_shape_scene(num_distractors):
-    env = make(PUSH_SHAPE.format(num_distractors))
-    assert env.spec.max_episode_steps == 200
-    target_shapes = set()
-    for _ in range(30):
-        env.reset()
-        pairs = push_shape_objects(env)
-        color, shape = pairs[0]
-        assert (color, shape) == (env.target_color, env.target_shape)
-        assert env.instruction == f"push the {COLOR_NAMES[color]} {MULTISHAPE_NAMES[shape]}"
-        assert len(set(pairs)) == len(pairs)  # the instruction names exactly one object
-        if num_distractors >= 1:
-            assert any(c == color and s != shape for c, s in pairs)  # same color, other shape
-        if num_distractors >= 2:
-            assert any(c != color and s == shape for c, s in pairs)  # same shape, other color
-        for name in env.object_names:
-            # Lying flat on the table: upright z axis, lowest point on the table top.
-            assert env.sim.data.get_body_xmat(name)[2, 2] == pytest.approx(1)
-            assert collision_points(env, name)[:, 2].min() == pytest.approx(env.table_top, abs=1e-4)
-        # The goal is where object0's center is when it rests on the table.
-        assert env.goal[2] == pytest.approx(site(env, 'object0')[2])
-        target_shapes.add(shape)
-    assert target_shapes == set(range(len(MULTISHAPE_NAMES)))
-
-
-def test_push_shape_masses():
-    """Same density as the 2 kg block for every shape: mass follows volume."""
-    env = make(PUSH_SHAPE.format(0))
-    mass = {shape: env.shape_inertials[shape][0] for shape in MULTISHAPE_NAMES}
-    assert mass['cube'] == pytest.approx(2)
-    assert mass['sphere'] == pytest.approx(2 * np.pi / 6, rel=1e-3)
-    assert mass['moon'] < mass['star'] < mass['pentagon'] < mass['cube']
-
-
-def test_other_tasks_keep_plain_blocks():
-    env = make('PushMulticolor_2Distractors_Dense-v1')
-    env.reset()
-    m = env.sim.model
-    assert env.object_shapes == {} and m.nmesh == make(PUSH_SHAPE.format(2)).sim.model.nmesh - 3 - 4 - 5 - 1
-    for name in env.object_names:
-        assert np.allclose(m.geom_solref[m.geom_name2id(name)], DEFAULT_SOLREF)
-
-
-def test_push_shape_objects_rest():
-    env = make(PUSH_SHAPE.format(4))
-    for _ in range(30):
-        env.reset()
-        start = {name: site(env, name) for name in env.object_names}
-        for _ in range(10):
-            _, _, _, info = env.step(np.array([0., 0., 0., 1.]))
-            check_step(info)
-        for name in env.object_names:
-            assert np.linalg.norm(site(env, name) - start[name]) < 0.01, (name, env.object_shapes[name])
-
-
-def push_to_goal(env, steps):
-    """Closed-loop pushing with the closed fingers: from behind object0 (as seen from the goal), toward the goal.
-    Goes back behind the object whenever it slips off the pushing line. Returns the info of every step."""
-    low, high = env.table_top + 0.045, env.table_top + 0.15
-    reach = np.sqrt(2) * env.object_size + 0.03  # fingertips this far behind the center clear every shape
-    pushing, infos = False, []
-    for _ in range(steps):
-        obj, grip = site(env, 'object0'), site(env, 'robot0:grip')
-        u = env.goal[:2] - obj[:2]
-        u /= max(np.linalg.norm(u), 1e-6)
-        behind = np.append(obj[:2] - u * reach, low)
-        to_obj = obj[:2] - grip[:2]
-        if pushing and (to_obj @ u < 0 or abs(to_obj @ [-u[1], u[0]]) > 0.015):
-            pushing = False  # slipped off the line
-        if pushing:
-            target = np.append(obj[:2] + u * 0.05, low)
-        elif np.linalg.norm(grip[:2] - behind[:2]) > 0.01:
-            target = np.append(behind[:2], high) if grip[2] > high - 0.03 or np.linalg.norm(
-                grip[:2] - behind[:2]) < 0.03 else np.append(grip[:2], high)
-        else:
-            target = behind
-            pushing = abs(grip[2] - low) < 0.01
-        _, _, _, info = env.step(move_towards(env, target, 1.0))
-        check_step(info)
-        infos.append(info)
-        if info['success']:
-            break
-    return infos

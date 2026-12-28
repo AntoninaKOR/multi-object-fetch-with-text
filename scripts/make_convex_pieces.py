@@ -23,7 +23,7 @@ from pathlib import Path
 
 import numpy as np
 
-SHAPES = ("moon", "star", "pentagon")
+SHAPES = ("moon", "star", "pentagon", "circle", "triangle")
 MESHES = Path(__file__).resolve().parents[1] / "multi_object_fetch" / "assets" / "meshes"
 
 

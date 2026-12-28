@@ -19,6 +19,8 @@ env/
 .idea/
 .vscode/
 *.swp
+.pytest_cache/
+MUJOCO_LOG.TXT
 
 # Jupyter
 .ipynb_checkpoints/

@@ -452,3 +452,67 @@ push the dodger blue cube
 push the dodger blue moon
 push the dodger blue star
 push the dodger blue pentagon
+reach the green circle
+reach the green triangle
+reach the dark slate gray circle
+reach the dark slate gray triangle
+reach the saddle brown circle
+reach the saddle brown triangle
+reach the midnight blue circle
+reach the midnight blue triangle
+reach the dark green circle
+reach the dark green triangle
+reach the dark khaki circle
+reach the dark khaki triangle
+reach the turquoise circle
+reach the turquoise triangle
+reach the red circle
+reach the red triangle
+reach the orange circle
+reach the orange triangle
+reach the yellow circle
+reach the yellow triangle
+reach the violet red circle
+reach the violet red triangle
+reach the blue circle
+reach the blue triangle
+reach the spring green circle
+reach the spring green triangle
+reach the thistle circle
+reach the thistle triangle
+reach the magenta circle
+reach the magenta triangle
+reach the dodger blue circle
+reach the dodger blue triangle
+push the green circle
+push the green triangle
+push the dark slate gray circle
+push the dark slate gray triangle
+push the saddle brown circle
+push the saddle brown triangle
+push the midnight blue circle
+push the midnight blue triangle
+push the dark green circle
+push the dark green triangle
+push the dark khaki circle
+push the dark khaki triangle
+push the turquoise circle
+push the turquoise triangle
+push the red circle
+push the red triangle
+push the orange circle
+push the orange triangle
+push the yellow circle
+push the yellow triangle
+push the violet red circle
+push the violet red triangle
+push the blue circle
+push the blue triangle
+push the spring green circle
+push the spring green triangle
+push the thistle circle
+push the thistle triangle
+push the magenta circle
+push the magenta triangle
+push the dodger blue circle
+push the dodger blue triangle
