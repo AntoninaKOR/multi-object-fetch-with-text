@@ -1,4 +1,5 @@
-"""What branch ``prism-shapes-selected-object`` registers and draws for the MulticolorShape tasks.
+"""What the original code (branch ``heart-shape``, see record_prism_reference.py) registers and draws for the
+MulticolorShape tasks.
 
 ``tests/record_prism_reference.py`` stores it under that branch, ``test_prism_reference.py`` compares it with the
 code under test. Both branches keep mujoco-py's ``env.sim`` interface, so the same functions read both. Imports

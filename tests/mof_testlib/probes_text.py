@@ -665,7 +665,7 @@ register("pure_instructions", "pure", instruction_set, compare=goldens.compare_g
     prefixes=["names/mesh_shapes", "names/multishapes", "names/heldout"], **{"table/keys": ["table/sentences"]}))
 register("pure_embedding_cache", "pure", embedding_cache, compare=compare_embedding_cache)
 register("pure_language_wrapper", "pure", language_wrapper)
-register("pure_mesh_assets", "pure", mesh_assets, compare=goldens.compare_without("circle/*", "triangle/*"))
+register("pure_mesh_assets", "pure", mesh_assets, compare=goldens.compare_without("circle/*", "triangle/*", "heart/*"))
 register("pure_xml_text", "pure", xml_text, compare=probes_pure.compare_xml)
 register("render_language_overlay", "render", language_overlay, compare=compare_overlay)
 register("api_text_episodes", "api", text_episodes, compare=goldens.compare_without("reach_shape_*"))

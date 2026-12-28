@@ -9,7 +9,9 @@ the widest one, where the side wall meets the chamfered caps; the chamfer's corn
 the thin triangle between the centre and each flat notch bottom is left out of the collision geometry and written to
 fill/ for the mass only. Pieces with long thin sides along the notches (those triangles, Hertel-Mehlhorn slivers, a
 core polygon with arms) make MuJoCo 2.1's box-mesh collisions return NaN normals, which made most random-action Push
-episodes with stars unstable. Otherwise ear clipping, then Hertel-Mehlhorn merging (moon).
+episodes with stars unstable. An outline with a single reflex vertex (heart, at its notch) is cut by the
+diagonal from that vertex that leaves two convex parts of the most even area (the heart: along its axis). Otherwise
+ear clipping, then Hertel-Mehlhorn merging (moon).
 
 Example:
   python scripts/make_convex_pieces.py   # multi_object_fetch/assets/meshes/<shape>.stl -> pieces/<shape>_<k>.stl
@@ -23,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-SHAPES = ("moon", "star", "pentagon", "circle", "triangle")
+SHAPES = ("moon", "star", "pentagon", "circle", "triangle", "heart")
 MESHES = Path(__file__).resolve().parents[1] / "multi_object_fetch" / "assets" / "meshes"
 
 
@@ -127,6 +129,23 @@ def wedges(poly: np.ndarray):
     return wedge_list, notches
 
 
+def split_at_reflex(poly: np.ndarray):
+    """The two convex parts of a polygon with exactly one reflex vertex, cut by the diagonal from it that gives
+    the most even areas; None if the polygon has another number of reflex vertices or no such diagonal."""
+    corners = reflex(poly)
+    if len(corners) != 1:
+        return None
+    i, n = corners[0], len(poly)
+    best = None
+    for k in range(2, n - 1):
+        j = (i + k) % n
+        a = poly[[(i + m) % n for m in range(k + 1)]]
+        b = poly[[(j + m) % n for m in range(n - k + 1)]]
+        if is_convex(a) and is_convex(b) and (best is None or min(area(a), area(b)) > min(map(area, best))):
+            best = (a, b)
+    return list(best) if best else None
+
+
 def convex_pieces(poly: np.ndarray):
     """(collision pieces, mass-only pieces): the polygon if convex; wedges and notch triangles if star-like; else
     Hertel-Mehlhorn: merge ear-clipping triangles across shared diagonals while the union stays convex."""
@@ -135,6 +154,9 @@ def convex_pieces(poly: np.ndarray):
     star = wedges(poly)
     if star is not None:
         return star
+    halves = split_at_reflex(poly)
+    if halves is not None:
+        return halves, []
     pieces = ear_clip(poly)
     merged = True
     while merged:

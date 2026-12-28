@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make the circle and triangle prism meshes, in the style of the Language Table blocks.
+"""Make the circle, triangle and heart prism meshes, in the style of the Language Table blocks.
 
 Language Table's blocks (see convert_language_table_meshes.py) are an outline extruded into a slab with chamfered
 caps. These shapes copy the pentagon's proportions in the same normalized units (outline half-width 1 along x,
@@ -11,9 +11,16 @@ circle, an equilateral triangle pointing along +y for the triangle), and each ri
 corner radius minus its inset, so all rings have the same vertices. Both outlines are convex, so
 make_convex_pieces.py collides each shape as one piece.
 
+The heart is the classic one: a square turned 45 degrees with a semicircle on each upper side (lobe radius 0.586),
+so it has a 90-degree tip, rounded like the triangle's corners, and a sharp notch. Each ring is the same
+construction inset (smaller lobes, offset sides, concentric tip rounding), with the same vertices. It is centered on
+the center of its smallest enclosing circle (like the triangle), and its caps are fanned from a point every outline
+point can see (the heart is star-shaped about it). The outline is concave only at the notch: make_convex_pieces.py
+splits it there into two convex halves, along the axis from the notch to the tip.
+
 Example:
-  python scripts/make_prism_meshes.py           # -> multi_object_fetch/assets/meshes/{circle,triangle}.stl
-  python scripts/make_convex_pieces.py          # -> pieces/{circle,triangle}_0.stl
+  python scripts/make_prism_meshes.py           # -> multi_object_fetch/assets/meshes/{circle,triangle,heart}.stl
+  python scripts/make_convex_pieces.py          # -> pieces/{circle,triangle}_0.stl, pieces/heart_{0,1}.stl
 """
 
 from __future__ import annotations
@@ -29,6 +36,10 @@ PROFILE = ((0.766, 0.0), (0.831, 0.025), (0.858, 0.083))
 CIRCLE_SEGMENTS = 64
 TRIANGLE_CORNER_RADIUS = 0.1  # about the pentagon's corner rounding; must exceed the largest inset
 TRIANGLE_CORNER_SEGMENTS = 8
+HEART_LOBE_RADIUS = 1 / (1 + np.sqrt(0.5))  # outline half-width 1: lobe center x (radius / sqrt 2) + radius
+HEART_TIP_RADIUS = 0.1  # must exceed the largest inset
+HEART_LOBE_SEGMENTS = 32
+HEART_TIP_SEGMENTS = 4
 
 
 def rounded(core: np.ndarray, radius: float, segments: int) -> np.ndarray:
@@ -61,11 +72,46 @@ def outline_core(shape: str):
     raise ValueError(shape)
 
 
-def prism_mesh(shape: str) -> np.ndarray:
-    """Closed, outward-facing triangles of the chamfered prism."""
+def heart_outline(inset: float) -> np.ndarray:
+    """CCW heart outline inset by inset, before centering: lobe circles centered at (+-a, 0), tip at the bottom."""
+    rho, r = HEART_LOBE_RADIUS, HEART_TIP_RADIUS
+    a = rho * np.sqrt(0.5)
+    radius = rho - inset
+    # The right side line is tangent to the lobe at -45 degrees; the tip rounding's center is r inside it, on the axis.
+    tip_y = (r - (np.sqrt(0.5) * a + rho)) / np.sqrt(0.5)
+    tip = np.radians(np.linspace(-90, -45, HEART_TIP_SEGMENTS + 1))
+    notch = np.arctan2(np.sqrt(radius ** 2 - a ** 2), -a)  # where the lobe meets the axis
+    lobe = np.linspace(np.radians(-45), notch, HEART_LOBE_SEGMENTS + 1)
+    right = np.r_[np.c_[(r - inset) * np.cos(tip), tip_y + (r - inset) * np.sin(tip)],
+                  np.c_[a + radius * np.cos(lobe), radius * np.sin(lobe)]]
+    right[[0, -1], 0] = 0  # tip and notch lie on the axis
+    left = right[-2:0:-1] * [-1, 1]
+    return np.r_[right, left]
+
+
+def heart_center() -> np.ndarray:
+    """Center (on the axis) of the outline's smallest enclosing circle."""
+    points = heart_outline(0.0)
+    ys = np.linspace(points[:, 1].min(), points[:, 1].max(), 20001)
+    radii = np.linalg.norm(points[None, :, :] - np.c_[np.zeros_like(ys), ys][:, None, :], axis=2).max(1)
+    return np.array([0.0, ys[radii.argmin()]])
+
+
+def shape_rings(shape: str):
+    """[(|z|, ring)] for PROFILE, and the point to fan the caps from (None: the ring's first vertex, which works
+    for a convex ring)."""
+    if shape == "heart":
+        assert HEART_TIP_RADIUS > max(inset for _, inset in PROFILE)
+        center = heart_center()
+        return [(z, heart_outline(inset) - center) for z, inset in PROFILE], -center
     core, radius, segments = outline_core(shape)
     assert radius > max(inset for _, inset in PROFILE)
-    rings = [(z, rounded(core, radius - inset, segments)) for z, inset in PROFILE]
+    return [(z, rounded(core, radius - inset, segments)) for z, inset in PROFILE], None
+
+
+def prism_mesh(shape: str) -> np.ndarray:
+    """Closed, outward-facing triangles of the chamfered prism."""
+    rings, fan = shape_rings(shape)
     # Bottom cap ring to top cap ring.
     rings = [(-z, ring) for z, ring in reversed(rings)] + rings
     rings = [np.c_[ring, np.full(len(ring), z)] for z, ring in rings]
@@ -76,8 +122,14 @@ def prism_mesh(shape: str) -> np.ndarray:
             b = (a + 1) % n
             triangles += [[lower[a], lower[b], upper[b]], [lower[a], upper[b], upper[a]]]
     bottom, top = rings[0], rings[-1]
-    for k in range(1, n - 1):
-        triangles += [[top[0], top[k], top[k + 1]], [bottom[0], bottom[k + 1], bottom[k]]]
+    if fan is None:
+        for k in range(1, n - 1):
+            triangles += [[top[0], top[k], top[k + 1]], [bottom[0], bottom[k + 1], bottom[k]]]
+    else:
+        top_c, bottom_c = np.r_[fan, top[0, 2]], np.r_[fan, bottom[0, 2]]
+        for a in range(n):
+            b = (a + 1) % n
+            triangles += [[top_c, top[a], top[b]], [bottom_c, bottom[b], bottom[a]]]
     return np.array(triangles)
 
 
@@ -100,7 +152,7 @@ def main() -> None:
     args = parser.parse_args()
 
     args.outdir.mkdir(parents=True, exist_ok=True)
-    for shape in ("circle", "triangle"):
+    for shape in ("circle", "triangle", "heart"):
         triangles = prism_mesh(shape)
         write_stl(args.outdir / f"{shape}.stl", triangles)
         vertices = triangles.reshape(-1, 3)

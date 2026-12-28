@@ -103,8 +103,8 @@ def test_level_split(split, same_color, same_shape):
 
 
 def test_level_restricts_the_targets():
-    # A training target with c same-color distractors needs c + 1 training shapes of its color. With 7 shapes every
-    # color has at most 2 held out, so even 4 same-color distractors leave every training pair as a target.
+    # A training target with c same-color distractors needs c + 1 training shapes of its color. With 8 shapes every
+    # color has 2 held out, so even 4 same-color distractors leave every training pair as a target.
     env = make(LEVEL.format('Reach', 4, 0, 4, '_Train'))
     assert set(env.target_pairs) == ALL_PAIRS - HELDOUT
     # Red keeps 2 shapes in training: enough for 1 same-color distractor, not for 2.
@@ -116,7 +116,7 @@ def test_level_restricts_the_targets():
     # Fewer than 1 + same_color training shapes for every color leave no target.
     with pytest.raises(ValueError, match='No target'):
         gym.make(LEVEL.format('Reach', 4, 0, 4, '_Train'),
-                 heldout_pairs=[(c, sh) for c in COLOR_NAMES for sh in MULTISHAPE_NAMES[:3]])
+                 heldout_pairs=[(c, sh) for c in COLOR_NAMES for sh in MULTISHAPE_NAMES[:len(MULTISHAPE_NAMES) - 4]])
 
 
 def test_level_errors():

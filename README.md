@@ -193,8 +193,8 @@ python examples/run.py --policy user --task Onto1Fixed --num_distractors 2 --env
 ```
 
 ### MulticolorShape
-Targets and distractors are spheres, cubes, the Language Table block shapes moon, star and pentagon, or circle and
-triangle prisms in the same style, and the instruction names color and shape (e.g. `reach the red star`). With at least one
+Targets and distractors are spheres, cubes, the Language Table block shapes moon, star and pentagon, or circle,
+triangle and heart prisms in the same style, and the instruction names color and shape (e.g. `reach the red star`). With at least one
 distractor, one of them has the target's color and another shape; with at least two, another has the target's shape
 and another color; every (color, shape) pair appears at most once. `target_shape` in `info` indexes `MULTISHAPE_NAMES`.
 
@@ -204,8 +204,9 @@ gripper. They face the frontview camera, so the outline stays readable, with a r
 are twisted too: any turn about the vertical and up to 20 degrees of tilt (`CUBE_MAX_YAW` / `CUBE_MAX_TILT`). The mesh
 shapes are STL files in `multi_object_fetch/assets/meshes`, converted from Language Table's OBJ blocks with
 `scripts/convert_language_table_meshes.py` (the environments were written for MuJoCo 2.1, which cannot read OBJ). The
-circle and triangle are made by `scripts/make_prism_meshes.py`, with the pentagon's thickness and chamfered edges,
-centered on the shape's own center rather than its bounding box.
+circle, triangle and heart are made by `scripts/make_prism_meshes.py`, with the pentagon's thickness and chamfered
+edges, centered on the shape's own center (for the triangle and heart, that of their smallest enclosing circle) rather
+than its bounding box.
 ```
 python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Reach
 ```
@@ -213,7 +214,7 @@ python examples/run.py --policy random --task MulticolorShape --num_distractors 
 In Push the blocks are physical: each lies flat on the table with a random turn about the vertical (cubes up to 45
 degrees, spheres none) and has the density of the 2 kg block. MuJoCo collides a mesh as its convex hull, so the mesh
 shapes collide as convex prisms of their outlines, generated into `multi_object_fetch/assets/meshes/pieces` with
-`scripts/make_convex_pieces.py` (moon: 4 pieces; star: one wedge per arm; the others: 1; the thin triangles at the
+`scripts/make_convex_pieces.py` (moon: 4 pieces; star: one wedge per arm; heart: 2 halves split at the notch; the others: 1; the thin triangles at the
 star's notch bottoms count for its mass only, in `pieces/fill`). The pieces have stiff contacts (`STIFF_CONTACT`);
 spheres and cubes keep MuJoCo's defaults. These blocks always start at rest, also with `zero_object_velocities=False`.
 Pick does not support the shapes.
@@ -230,8 +231,8 @@ gives the counts as `same_color_distractors` and `same_shape_distractors` (-1 in
 Held-out color-shape pairs, to test generalization to unseen combinations: `_Train` IDs (e.g.
 `ReachMulticolorShape_4Distractors_Dense_Train-v1`) never show a held-out pair, on the target or any distractor;
 `_Val` IDs always instruct a held-out pair (distractors may use any pair). IDs without a suffix use every pair. The
-default held-out pairs (`MULTICOLORSHAPE_HELDOUT`) are 4 colors per shape; every color still appears in training
-with at least 5 shapes, and both guaranteed distractors (same color, same shape) exist in every split:
+default held-out pairs (`MULTICOLORSHAPE_HELDOUT`) are 4 colors per shape; with 8 shapes every color is held out for
+exactly 2 and still appears in training with 6, and both guaranteed distractors (same color, same shape) exist in every split:
 
 | shape | held-out colors |
 |:--|:--|
@@ -242,6 +243,7 @@ with at least 5 shapes, and both guaranteed distractors (same color, same shape)
 | pentagon | green, dark slate gray, saddle brown, midnight blue |
 | circle | dark green, dark khaki, turquoise, red |
 | triangle | orange, yellow, violet red, blue |
+| heart | spring green, thistle, magenta, dodger blue |
 
 Other pairs can be held out with `gym.make(..., split='train' or 'val', heldout_pairs=[('red', 'star'), ...])`.
 The `_Train` / `_Val` IDs have a fourth `_`-separated part, so they go through `gym.make`; dynalang's `mof_` task

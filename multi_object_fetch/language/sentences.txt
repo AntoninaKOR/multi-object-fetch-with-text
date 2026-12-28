@@ -516,3 +516,35 @@ push the magenta circle
 push the magenta triangle
 push the dodger blue circle
 push the dodger blue triangle
+reach the green heart
+reach the dark slate gray heart
+reach the saddle brown heart
+reach the midnight blue heart
+reach the dark green heart
+reach the dark khaki heart
+reach the turquoise heart
+reach the red heart
+reach the orange heart
+reach the yellow heart
+reach the violet red heart
+reach the blue heart
+reach the spring green heart
+reach the thistle heart
+reach the magenta heart
+reach the dodger blue heart
+push the green heart
+push the dark slate gray heart
+push the saddle brown heart
+push the midnight blue heart
+push the dark green heart
+push the dark khaki heart
+push the turquoise heart
+push the red heart
+push the orange heart
+push the yellow heart
+push the violet red heart
+push the blue heart
+push the spring green heart
+push the thistle heart
+push the magenta heart
+push the dodger blue heart

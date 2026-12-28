@@ -1,4 +1,6 @@
-"""Record what branch ``prism-shapes-selected-object`` (b552086) registers and draws, for test_prism_reference.py.
+"""Record what the original MulticolorShape code registers and draws, for test_prism_reference.py: branch
+``heart-shape`` (prism-shapes 9baa935 with the heart shape added; before the heart, ``prism-shapes-selected-object``
+b552086, whose Reach info the port's own tests cover).
 
 That branch differs from the port in the robot's joint limits: MuJoCo 4 enforces the ranges of the Fetch arm joints,
 which MuJoCo 2.1 did not and fbc switches off. Recorded with them off, as in fbc, its scenes equal the port's exactly.
@@ -25,8 +27,9 @@ from mof_testlib import goldens, prism_scenes  # noqa: E402
 
 
 def main():
-    if "fbc" in sys.modules or not hasattr(mof_env, "select_object"):
-        sys.exit(f"{multi_object_fetch.__file__} is not branch prism-shapes-selected-object")
+    under_test = pathlib.Path(__file__).resolve().parent.parent
+    if "fbc" in sys.modules or under_test in pathlib.Path(multi_object_fetch.__file__).resolve().parents:
+        sys.exit(f"{multi_object_fetch.__file__} is the port: record the original code (see the docstring)")
     model = gym.make(prism_scenes.SCENE_IDS[0]).unwrapped.sim.model
     if model.jnt_limited[model.joint_name2id("robot0:torso_lift_joint")]:
         sys.exit("the arm joints are limited: see the docstring")

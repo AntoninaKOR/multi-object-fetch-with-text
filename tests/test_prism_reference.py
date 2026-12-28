@@ -1,5 +1,6 @@
-"""Port only: the MulticolorShape tasks are those of branch ``prism-shapes-selected-object`` (b552086), from which they
-were ported: the same env ids, and from the same seed the same scenes. Recorded by ``record_prism_reference.py``."""
+"""Port only: the MulticolorShape tasks are those of the original code they were ported from (branch
+``prism-shapes-selected-object``, b552086, and ``heart-shape``, which adds the heart): the same env ids, and from the
+same seed the same scenes. Recorded by ``record_prism_reference.py`` from ``heart-shape``."""
 import functools
 
 import numpy as np

@@ -1,4 +1,4 @@
-"""Port only: Push MulticolorShape, where every block is a physical object of any of the 7 shapes. The flat shapes are
+"""Port only: Push MulticolorShape, where every block is a physical object of any of the 8 shapes. The flat shapes are
 drawn as a mesh and collide as convex pieces."""
 import pickle
 import xml.etree.ElementTree as ElementTree
@@ -187,6 +187,8 @@ def test_masses_follow_the_volume():
     # The circle collides as a 64-gon prism of the full thickness (2 x 0.858), the block as a 2 x 2 x 2 cube.
     assert mass['circle'] == pytest.approx(2 * 32 * np.sin(2 * np.pi / 64) * 1.716 / 8, rel=1e-3)
     assert mass['triangle'] < mass['pentagon'] < mass['circle'] < mass['cube']
+    # The heart collides as two convex halves, of the same thickness, split at its axis.
+    assert mass['triangle'] < mass['heart'] < mass['pentagon']
 
 
 @pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
@@ -282,7 +284,9 @@ def test_pushing_a_shape_equals_pushing_a_block_built_as_it(shape, yaw, side, mo
     with the table, the fingers and another block they must move as if they had been built with that shape."""
     env = make_target(shape, num_distractors=1)
     env.reset()
-    height = {name: site(env, name)[2] for name in env.object_names}
+    # At rest a block touches the table to within float32 rounding of its mesh (+-1e-9 m), and whether MuJoCo counts
+    # that as contact can differ between the two models (it did for the heart). 1e-8 m into the table they agree.
+    height = {name: site(env, name)[2] - 1e-8 for name in env.object_names}
 
     def put(name, x, y, angle):
         env.sim.data.set_joint_qpos(f'{name}:joint',

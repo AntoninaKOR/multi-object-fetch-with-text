@@ -1145,10 +1145,11 @@ HELDOUT = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(sh)) for c, sh in MULTI
 def test_shapes_and_heldout_pairs_only_grew_at_the_end():
     """The shapes of the mujoco-py 2.1 recordings keep their index and their held-out colors (whose first 20 pairs
     pure_instructions compares)."""
-    assert MULTISHAPE_NAMES == ('sphere', 'cube', 'moon', 'star', 'pentagon', 'circle', 'triangle')
+    assert MULTISHAPE_NAMES == ('sphere', 'cube', 'moon', 'star', 'pentagon', 'circle', 'triangle', 'heart')
     assert MULTICOLORSHAPE_HELDOUT[20:] == (
         ('dark green', 'circle'), ('dark khaki', 'circle'), ('turquoise', 'circle'), ('red', 'circle'),
-        ('orange', 'triangle'), ('yellow', 'triangle'), ('violet red', 'triangle'), ('blue', 'triangle'))
+        ('orange', 'triangle'), ('yellow', 'triangle'), ('violet red', 'triangle'), ('blue', 'triangle'),
+        ('spring green', 'heart'), ('thistle', 'heart'), ('magenta', 'heart'), ('dodger blue', 'heart'))
 
 
 def test_heldout_split_covers_every_color_and_shape():

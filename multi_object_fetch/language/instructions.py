@@ -26,14 +26,14 @@ COLOR_NAMES = (
 SHAPE_NAMES = ("sphere", "cube")
 # Shapes rendered from meshes (multi_object_fetch/assets/meshes/<name>.stl): the Language Table blocks, then prisms
 # in their style (scripts/make_prism_meshes.py). New shapes go at the end, so earlier held-out pairs stay the same.
-MESH_SHAPE_NAMES = ("moon", "star", "pentagon", "circle", "triangle")
+MESH_SHAPE_NAMES = ("moon", "star", "pentagon", "circle", "triangle", "heart")
 # MulticolorShape: the primitive shapes, then the mesh shapes.
 MULTISHAPE_NAMES = SHAPE_NAMES + MESH_SHAPE_NAMES
 # Environments with a MulticolorShape task: shapes as Reach sites, or as objects to push.
 MULTICOLORSHAPE_ENVIRONMENTS = ("Reach", "Push")
 # MulticolorShape (color name, shape name) pairs kept out of training (split="train") and used as targets for
-# validation (split="val"): 4 of the 16 colors per shape, shifting by 4 colors per shape, so with 7 shapes every
-# color is held out for at most 2 shapes and still appears in training with at least 5.
+# validation (split="val"): 4 of the 16 colors per shape, shifting by 4 colors per shape, so with 8 shapes every
+# color is held out for exactly 2 shapes and still appears in training with 6.
 MULTICOLORSHAPE_HELDOUT = tuple(
     (COLOR_NAMES[(4 * s + k) % len(COLOR_NAMES)], shape)
     for s, shape in enumerate(MULTISHAPE_NAMES)
