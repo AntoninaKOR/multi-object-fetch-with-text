@@ -212,11 +212,14 @@ python examples/run.py --policy random --task MulticolorShape --num_distractors 
 ```
 
 In Push the blocks are physical: each lies flat on the table with a random turn about the vertical (cubes up to 45
-degrees, spheres none) and has the density of the 2 kg block. MuJoCo collides a mesh as its convex hull, so the mesh
+degrees) and has the density of the 2 kg block. Push has no spheres (`ManipulateEnv.EXCLUDED_SHAPES`): a
+pushed sphere bounces off the gripper and rolls on (its contacts have no rolling friction), about 20 cm after a
+full-speed push against about 1 cm for the flat shapes, often off the table. The other 7 shapes keep their
+`MULTISHAPE_NAMES` indices and held-out pairs; every color still appears in Push training with at least 5 of them. MuJoCo collides a mesh as its convex hull, so the mesh
 shapes collide as convex prisms of their outlines, generated into `multi_object_fetch/assets/meshes/pieces` with
 `scripts/make_convex_pieces.py` (moon: 4 pieces; star: one wedge per arm; heart: 2 halves split at the notch; the others: 1; the thin triangles at the
 star's notch bottoms count for its mass only, in `pieces/fill`). The pieces have stiff contacts (`STIFF_CONTACT`);
-spheres and cubes keep MuJoCo's defaults. These blocks always start at rest, also with `zero_object_velocities=False`.
+cubes keep MuJoCo's defaults. These blocks always start at rest, also with `zero_object_velocities=False`.
 Pick does not support the shapes.
 ```
 python examples/run.py --policy random --task MulticolorShape --num_distractors 4 --environment Push

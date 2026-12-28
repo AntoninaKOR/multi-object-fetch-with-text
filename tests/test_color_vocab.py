@@ -129,6 +129,8 @@ def test_multicolorshape_split_colors(environment, split):
                                                     shape_name=MULTISHAPE_NAMES[pairs[0][1]])
         if environment == "Reach":
             assert [o[0] for o in multishape_objects(env)] == [c for c, _ in pairs]  # drawn in those colors
+        else:  # Push leaves the sphere out (EXCLUDED_SHAPES), also with held-out colors
+            assert MULTISHAPE_NAMES.index("sphere") not in [s for _, s in pairs]
 
 
 def test_level_with_held_out_colors():

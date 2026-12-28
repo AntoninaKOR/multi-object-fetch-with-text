@@ -8,15 +8,14 @@ import pytest
 
 from mof_testlib import backend
 from multi_object_fetch.env import ManipulateEnv
-from multi_object_fetch.language.instructions import MULTISHAPE_NAMES
 from test_metrics_info import FINGERS, air_goal, pick_plan, reset_until, run_plan, set_object, site, table_goal
-from test_push_shapes import collision_points, make_target
+from test_push_shapes import PUSH_SHAPES, collision_points, make_target
 
 pytestmark = pytest.mark.skipif(backend.IS_REFERENCE, reason="mujoco-py 2.1 has no version of these tasks")
 
 OPEN, CLOSED = 1.0, -1.0
 # In standard and exact physics the other shapes often slip out of the fingers.
-EASY_SHAPES = ('sphere', 'cube', 'pentagon', 'circle')
+EASY_SHAPES = ('cube', 'pentagon', 'circle')
 
 
 def make_pick(shape):
@@ -42,7 +41,7 @@ def carried(infos):
     return [k >= 9 and (up & with_gripper)[k - 9:k + 1].all() for k in range(len(infos))]
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_a_carried_shape_is_held(shape):
     env = make_pick(shape)
     carries, steps = 0, []
@@ -57,14 +56,14 @@ def test_a_carried_shape_is_held(shape):
     held = np.mean([i['grasped'] and i['held'] for i in steps])
     if backend.PHYSICS == 'native':
         assert carries >= 20 and held == 1, (carries, held)
-        if shape in ('sphere', 'star', 'moon', 'triangle'):
+        if shape in ('star', 'moon', 'triangle'):
             # Grasps that the rule for blocks misses.
             assert any(abs(i['finger_gap'] - i['object_width']) > env.GRASP_GAP_TOLERANCE for i in steps)
     else:  # a slipping shape can turn between the fingers for a step
         assert carries >= (20 if shape in EASY_SHAPES else 5) and held > 0.99, (carries, held)
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES if backend.PHYSICS == 'native' else EASY_SHAPES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES if backend.PHYSICS == 'native' else EASY_SHAPES)
 def test_placed_in_the_air_and_on_the_table(shape):
     env = make_pick(shape)
     in_the_air = on_the_table = 0
@@ -93,7 +92,7 @@ def test_placed_in_the_air_and_on_the_table(shape):
     assert in_the_air >= 2 and on_the_table >= 2, (in_the_air, on_the_table)
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_a_dropped_shape_is_lifted_but_not_held(shape):
     env = make_pick(shape)
     env.reset()
@@ -112,7 +111,7 @@ def both_touch(infos):
     return [i for i in infos if FINGERS.issubset(i['object_contacts'])]
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_pushing_with_closed_fingers_is_not_a_grasp(shape):
     """From two sides, on and off the middle, any side first: at 45 degrees a cube's corner points at the slit
     between the fingers and wedges into it."""
@@ -132,7 +131,7 @@ def test_pushing_with_closed_fingers_is_not_a_grasp(shape):
     assert len(touching) >= 10
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_pushing_with_half_open_fingers_is_not_held(shape):
     """A corner between the fingers may count as grasped, but on the table never as held or placed."""
     env = make_pick(shape)
@@ -150,7 +149,7 @@ def test_pushing_with_half_open_fingers_is_not_held(shape):
     assert touching
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_pressing_from_above_is_not_a_grasp(shape):
     """The star's convex pieces meet under the fingers and make sideways contacts there, just out of touch."""
     env = make_pick(shape)
@@ -165,7 +164,7 @@ def test_pressing_from_above_is_not_a_grasp(shape):
     assert len(touching) >= 10
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_open_fingers_are_not_a_grasp(shape):
     """Around the object without touching it, then touching it with one finger."""
     env = make_pick(shape)
@@ -180,7 +179,7 @@ def test_open_fingers_are_not_a_grasp(shape):
 
 
 def test_a_pickled_env_reports_the_same():
-    env = make_pick('sphere')
+    env = make_pick('cube')
     flags = []
     for e in (env, pickle.loads(pickle.dumps(env))):
         e.seed(3)
