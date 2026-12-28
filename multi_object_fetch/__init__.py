@@ -57,6 +57,20 @@ for environment in ['Reach', 'Push', 'Pick']:
                             kwargs={**kwargs, **level_kwargs, **split_kwargs},
                             max_episode_steps=max_episode_steps,
                         )
+                # The 24-color palette (color terms with dark / light) with held-out colors: 24ColorTrain,
+                # 24ColorVal (unseen combinations of seen words) and 24ColorHard (new color words). In the task name, so
+                # that the id keeps three parts, e.g. ReachMulticolor24ColorTrain_2Distractors_Dense-v1,
+                # PushMulticolorShape24ColorC2S1Val_4Distractors_Dense-v1.
+                if task in ('Multicolor', 'MulticolorShape'):
+                    for level, level_kwargs in levels:
+                        for color_split in ['train', 'val', 'hard']:
+                            register(
+                                id=f'{environment}{task}24Color{level}{color_split.capitalize()}_{num_distractors}'
+                                   f'Distractors_{reward_type}-v1',
+                                entry_point=entry_point,
+                                kwargs={**kwargs, **level_kwargs, 'color_vocab': '24color', 'color_split': color_split},
+                                max_episode_steps=max_episode_steps,
+                            )
 
 # Stack: put object0 on a tower of N blocks object1, ..., objectN (OntoN; OntoNFixed: the tower is welded in
 # place). Distractors are extra loose blocks.

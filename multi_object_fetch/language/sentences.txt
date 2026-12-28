@@ -548,3 +548,326 @@ push the spring green heart
 push the thistle heart
 push the magenta heart
 push the dodger blue heart
+reach the dark red object
+reach the light red object
+reach the dark orange object
+reach the light orange object
+reach the dark yellow object
+reach the light yellow object
+reach the light green object
+reach the dark turquoise object
+reach the light turquoise object
+reach the dark blue object
+reach the light blue object
+reach the dark purple object
+reach the purple object
+reach the light purple object
+reach the pink object
+reach the gray object
+reach the tan object
+push the dark red object
+push the light red object
+push the dark orange object
+push the light orange object
+push the dark yellow object
+push the light yellow object
+push the light green object
+push the dark turquoise object
+push the light turquoise object
+push the dark blue object
+push the light blue object
+push the dark purple object
+push the purple object
+push the light purple object
+push the pink object
+push the gray object
+push the tan object
+pick up the dark red object
+pick up the light red object
+pick up the dark orange object
+pick up the light orange object
+pick up the dark yellow object
+pick up the light yellow object
+pick up the light green object
+pick up the dark turquoise object
+pick up the light turquoise object
+pick up the dark blue object
+pick up the light blue object
+pick up the dark purple object
+pick up the purple object
+pick up the light purple object
+pick up the pink object
+pick up the gray object
+pick up the tan object
+reach the dark red sphere
+reach the dark red cube
+reach the dark red moon
+reach the dark red star
+reach the dark red pentagon
+reach the dark red circle
+reach the dark red triangle
+reach the dark red heart
+reach the light red sphere
+reach the light red cube
+reach the light red moon
+reach the light red star
+reach the light red pentagon
+reach the light red circle
+reach the light red triangle
+reach the light red heart
+reach the dark orange sphere
+reach the dark orange cube
+reach the dark orange moon
+reach the dark orange star
+reach the dark orange pentagon
+reach the dark orange circle
+reach the dark orange triangle
+reach the dark orange heart
+reach the light orange sphere
+reach the light orange cube
+reach the light orange moon
+reach the light orange star
+reach the light orange pentagon
+reach the light orange circle
+reach the light orange triangle
+reach the light orange heart
+reach the dark yellow sphere
+reach the dark yellow cube
+reach the dark yellow moon
+reach the dark yellow star
+reach the dark yellow pentagon
+reach the dark yellow circle
+reach the dark yellow triangle
+reach the dark yellow heart
+reach the light yellow sphere
+reach the light yellow cube
+reach the light yellow moon
+reach the light yellow star
+reach the light yellow pentagon
+reach the light yellow circle
+reach the light yellow triangle
+reach the light yellow heart
+reach the light green sphere
+reach the light green cube
+reach the light green moon
+reach the light green star
+reach the light green pentagon
+reach the light green circle
+reach the light green triangle
+reach the light green heart
+reach the dark turquoise sphere
+reach the dark turquoise cube
+reach the dark turquoise moon
+reach the dark turquoise star
+reach the dark turquoise pentagon
+reach the dark turquoise circle
+reach the dark turquoise triangle
+reach the dark turquoise heart
+reach the light turquoise sphere
+reach the light turquoise cube
+reach the light turquoise moon
+reach the light turquoise star
+reach the light turquoise pentagon
+reach the light turquoise circle
+reach the light turquoise triangle
+reach the light turquoise heart
+reach the dark blue sphere
+reach the dark blue cube
+reach the dark blue moon
+reach the dark blue star
+reach the dark blue pentagon
+reach the dark blue circle
+reach the dark blue triangle
+reach the dark blue heart
+reach the light blue sphere
+reach the light blue cube
+reach the light blue moon
+reach the light blue star
+reach the light blue pentagon
+reach the light blue circle
+reach the light blue triangle
+reach the light blue heart
+reach the dark purple sphere
+reach the dark purple cube
+reach the dark purple moon
+reach the dark purple star
+reach the dark purple pentagon
+reach the dark purple circle
+reach the dark purple triangle
+reach the dark purple heart
+reach the purple sphere
+reach the purple cube
+reach the purple moon
+reach the purple star
+reach the purple pentagon
+reach the purple circle
+reach the purple triangle
+reach the purple heart
+reach the light purple sphere
+reach the light purple cube
+reach the light purple moon
+reach the light purple star
+reach the light purple pentagon
+reach the light purple circle
+reach the light purple triangle
+reach the light purple heart
+reach the pink sphere
+reach the pink cube
+reach the pink moon
+reach the pink star
+reach the pink pentagon
+reach the pink circle
+reach the pink triangle
+reach the pink heart
+reach the gray sphere
+reach the gray cube
+reach the gray moon
+reach the gray star
+reach the gray pentagon
+reach the gray circle
+reach the gray triangle
+reach the gray heart
+reach the tan sphere
+reach the tan cube
+reach the tan moon
+reach the tan star
+reach the tan pentagon
+reach the tan circle
+reach the tan triangle
+reach the tan heart
+push the dark red sphere
+push the dark red cube
+push the dark red moon
+push the dark red star
+push the dark red pentagon
+push the dark red circle
+push the dark red triangle
+push the dark red heart
+push the light red sphere
+push the light red cube
+push the light red moon
+push the light red star
+push the light red pentagon
+push the light red circle
+push the light red triangle
+push the light red heart
+push the dark orange sphere
+push the dark orange cube
+push the dark orange moon
+push the dark orange star
+push the dark orange pentagon
+push the dark orange circle
+push the dark orange triangle
+push the dark orange heart
+push the light orange sphere
+push the light orange cube
+push the light orange moon
+push the light orange star
+push the light orange pentagon
+push the light orange circle
+push the light orange triangle
+push the light orange heart
+push the dark yellow sphere
+push the dark yellow cube
+push the dark yellow moon
+push the dark yellow star
+push the dark yellow pentagon
+push the dark yellow circle
+push the dark yellow triangle
+push the dark yellow heart
+push the light yellow sphere
+push the light yellow cube
+push the light yellow moon
+push the light yellow star
+push the light yellow pentagon
+push the light yellow circle
+push the light yellow triangle
+push the light yellow heart
+push the light green sphere
+push the light green cube
+push the light green moon
+push the light green star
+push the light green pentagon
+push the light green circle
+push the light green triangle
+push the light green heart
+push the dark turquoise sphere
+push the dark turquoise cube
+push the dark turquoise moon
+push the dark turquoise star
+push the dark turquoise pentagon
+push the dark turquoise circle
+push the dark turquoise triangle
+push the dark turquoise heart
+push the light turquoise sphere
+push the light turquoise cube
+push the light turquoise moon
+push the light turquoise star
+push the light turquoise pentagon
+push the light turquoise circle
+push the light turquoise triangle
+push the light turquoise heart
+push the dark blue sphere
+push the dark blue cube
+push the dark blue moon
+push the dark blue star
+push the dark blue pentagon
+push the dark blue circle
+push the dark blue triangle
+push the dark blue heart
+push the light blue sphere
+push the light blue cube
+push the light blue moon
+push the light blue star
+push the light blue pentagon
+push the light blue circle
+push the light blue triangle
+push the light blue heart
+push the dark purple sphere
+push the dark purple cube
+push the dark purple moon
+push the dark purple star
+push the dark purple pentagon
+push the dark purple circle
+push the dark purple triangle
+push the dark purple heart
+push the purple sphere
+push the purple cube
+push the purple moon
+push the purple star
+push the purple pentagon
+push the purple circle
+push the purple triangle
+push the purple heart
+push the light purple sphere
+push the light purple cube
+push the light purple moon
+push the light purple star
+push the light purple pentagon
+push the light purple circle
+push the light purple triangle
+push the light purple heart
+push the pink sphere
+push the pink cube
+push the pink moon
+push the pink star
+push the pink pentagon
+push the pink circle
+push the pink triangle
+push the pink heart
+push the gray sphere
+push the gray cube
+push the gray moon
+push the gray star
+push the gray pentagon
+push the gray circle
+push the gray triangle
+push the gray heart
+push the tan sphere
+push the tan cube
+push the tan moon
+push the tan star
+push the tan pentagon
+push the tan circle
+push the tan triangle
+push the tan heart

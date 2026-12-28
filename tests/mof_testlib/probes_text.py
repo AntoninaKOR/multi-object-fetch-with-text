@@ -45,7 +45,7 @@ BUILD_CASES = {
     "stack_same_color": ("Stack", "Onto1", {"color_name": "red", "base_color_name": "red"}),
     # errors
     "multicolor_no_color": ("Reach", "Multicolor", {}),
-    "multicolor_bad_color": ("Reach", "Multicolor", {"color_name": "purple"}),
+    "multicolor_bad_color": ("Reach", "Multicolor", {"color_name": "cerulean"}),  # in no vocabulary
     "shape_bad_shape": ("Reach", "MulticolorShape", {"color_name": "red", "shape_name": "cone"}),
     "shape_no_color": ("Reach", "MulticolorShape", {"shape_name": "star"}),
     "stack_bad_task": ("Stack", "Red", {"color_name": "red", "base_color_name": "blue"}),

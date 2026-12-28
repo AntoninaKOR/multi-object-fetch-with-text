@@ -20,8 +20,8 @@ import tempfile
 from pathlib import Path
 from importlib.resources import files
 from multi_object_fetch.language.instructions import (
-    COLOR_NAMES, MESH_SHAPE_NAMES, MULTICOLORSHAPE_ENVIRONMENTS, MULTICOLORSHAPE_HELDOUT, MULTISHAPE_NAMES,
-    SHAPE_NAMES, build_instruction,
+    COLOR_NAMES, COLOR_SPLITS, COLOR_VOCABS, COLORS24_HARD, COLORS24_TRAIN, COLORS24_VAL, MESH_SHAPE_NAMES,
+    MULTICOLORSHAPE_ENVIRONMENTS, MULTICOLORSHAPE_HELDOUT, MULTISHAPE_NAMES, SHAPE_NAMES, build_instruction,
 )
 
 MESH_DIR = Path(__file__).resolve().parent / "assets" / "meshes"
@@ -229,8 +229,46 @@ def prepare_fetch_assets() -> Path:
 
 
 class ColorsMixin(ABC):
+    # The 24-color palette, aligned with COLORS24_NAMES: 7 terms x (dark, plain, light), built in OKLCH with a jittered
+    # lightness shift, hue and chroma per color, then pink, gray, tan. Checked rendered (CPU): every pair at least
+    # CIEDE2000 10 apart, no face darker than L* 18, all far from the table.
+    COLORS24 = np.array([
+        (151, 0, 21),      # dark red
+        (248, 65, 60),     # red
+        (255, 141, 139),   # light red
+        (138, 64, 0),      # dark orange
+        (244, 127, 0),     # orange
+        (255, 183, 147),   # light orange
+        (146, 124, 0),     # dark yellow
+        (202, 173, 0),     # yellow
+        (253, 222, 40),    # light yellow
+        (0, 111, 18),      # dark green
+        (46, 178, 65),     # green
+        (113, 225, 88),    # light green
+        (0, 134, 131),     # dark turquoise
+        (16, 185, 181),    # turquoise
+        (91, 250, 237),    # light turquoise
+        (0, 81, 157),      # dark blue
+        (43, 125, 240),    # blue
+        (120, 175, 255),   # light blue
+        (106, 32, 150),    # dark purple
+        (163, 93, 228),    # purple
+        (202, 147, 255),   # light purple
+        (255, 95, 168),    # pink
+        (128, 128, 128),   # gray
+        (192, 144, 96),    # tan
+    ]) / 255
+    # "classic" (COLOR_NAMES, 16 colors) or "24color" (COLORS24_NAMES, COLORS24); see _init_colors.
+    color_vocab = "classic"
+
     @property
     def colors(self) -> np.ndarray:
+        if self.color_vocab == "24color":
+            return self.COLORS24
+        return self.classic_colors
+
+    @property
+    def classic_colors(self) -> np.ndarray:
         return np.array([(0, 255, 0),
                          (47, 79, 79),
                          (139, 69, 19),
@@ -250,8 +288,8 @@ class ColorsMixin(ABC):
 
     @property
     def color_names(self) -> Tuple[str, ...]:
-        """English names aligned with ``colors`` indices (see COLOR_NAMES)."""
-        return COLOR_NAMES
+        """English names aligned with ``colors`` indices (COLOR_NAMES or COLORS24_NAMES)."""
+        return COLOR_VOCABS[self.color_vocab]
 
     @property
     def shape_names(self) -> Tuple[str, ...]:
@@ -344,7 +382,8 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
     def __init__(self, initial_qpos: Dict[str, Any], obs_type: str = "dictstate", object_size: float = 0.045,
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
                  randomize_background_color: bool = False, randomize_table_color: bool = False,
-                 environment: str = "Reach", task: str = "Red") -> None:
+                 environment: str = "Reach", task: str = "Red", color_vocab: str = "classic",
+                 color_split: Optional[str] = None) -> None:
         """Initializes a new multi-object Fetch environment.
 
         Args:
@@ -356,6 +395,7 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
             environment (str): High-level motor skill: Reach, Push, Pick, or Stack.
             task (str): Relational color task: Red, Reddest, Odd, OddGroups, Multicolor, or
                 MulticolorShape (Reach and Push). Stack uses Onto1, Onto1Fixed, Onto2, Onto2Fixed.
+            color_vocab, color_split (Multicolor and MulticolorShape): see _init_colors.
         """
         self.obs_type = obs_type
         self.object_size = object_size
@@ -366,12 +406,52 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         self.randomize_table_color = randomize_table_color
         self.environment = environment
         self.task = task
+        self._init_colors(color_vocab, color_split)
         # Multicolor instruction depends on the episode's target color (set in _reset_sim).
         self.instruction = (
             ""
             if task in ("Multicolor", "MulticolorShape") or environment == "Stack"
             else build_instruction(environment, task)
         )
+
+    def _init_colors(self, color_vocab: str, color_split: Optional[str]) -> None:
+        """Color names and the colors objects may take (indices into ``colors`` / ``color_names``).
+
+        color_vocab "classic": COLOR_NAMES, the 16 colors. "24color" (Multicolor and MulticolorShape only, needs a
+        color_split): COLORS24_NAMES, 7 color terms each dark, plain and light, plus COLORS24_HARD (new words).
+        color_split: "train", every object has one of COLORS24_TRAIN (15); "val", the target has one of COLORS24_VAL
+        (6, unseen combinations of words seen in training) and the others any other of the 21; "hard", the target has
+        one of COLORS24_HARD and the others any other of all 24.
+        """
+        if color_vocab not in COLOR_VOCABS:
+            raise ValueError(f"Unknown color_vocab: {color_vocab}")
+        if color_vocab != "classic" and self.task not in ("Multicolor", "MulticolorShape"):
+            raise ValueError("color_vocab='24color' is only supported by Multicolor and MulticolorShape")
+        if (color_split is not None) != (color_vocab == "24color"):
+            raise ValueError("color_vocab='24color' needs a color_split, and color_split needs color_vocab='24color'")
+        if color_split not in (None, *COLOR_SPLITS):
+            raise ValueError(f"Invalid color_split: {color_split}")
+        self.color_vocab, self.color_split = color_vocab, color_split
+        index = {name: i for i, name in enumerate(self.color_names)}
+        everything = list(range(len(self.color_names)))
+        if color_split == "train":
+            targets = objects = [index[name] for name in COLORS24_TRAIN]
+        elif color_split == "val":  # the 21 dark / plain / light colors
+            targets, objects = [index[name] for name in COLORS24_VAL], everything[:-len(COLORS24_HARD)]
+        elif color_split == "hard":
+            targets, objects = [index[name] for name in COLORS24_HARD], everything
+        else:  # classic
+            targets = objects = everything
+        # Colors the target / any object may have (the targets' colors are among the objects').
+        self.allowed_target_colors, self.allowed_object_colors = sorted(targets), sorted(objects)
+
+    def _sample_color_indices(self, n: int) -> np.ndarray:
+        """Multicolor: n distinct color indices, the target's first."""
+        if self.color_vocab == "classic":  # as before the 24-color palette existed (same random stream)
+            return self.np_random.choice(len(self.colors), size=n, replace=False)
+        target = int(self.np_random.choice(self.allowed_target_colors))
+        others = [c for c in self.allowed_object_colors if c != target]
+        return np.array([target, *self.np_random.choice(others, size=n - 1, replace=False)])
 
     def _init_fetch_env(self, scene_xml: str, **kwargs) -> None:
         """Runs FetchEnv.__init__ on ``scene_xml``. The scene includes the Fetch assets by relative
@@ -407,14 +487,25 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
             if same_color < 0 or same_shape < 0 or same_color + same_shape > self.num_distractors:
                 raise ValueError(f"Need 0 <= same_color + same_shape <= num_distractors, got same_color="
                                  f"{same_color}, same_shape={same_shape}, num_distractors={self.num_distractors}")
+        if split is not None and self.color_split is not None:
+            raise ValueError("Give split (held-out color-shape pairs) or color_split (held-out colors), not both")
         self.split = split
         self.same_color, self.same_shape = same_color, same_shape
-        heldout = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(s))
-                   for c, s in (MULTICOLORSHAPE_HELDOUT if heldout_pairs is None else heldout_pairs)}
-        pairs = [(c, s) for c in range(len(COLOR_NAMES)) for s in range(len(MULTISHAPE_NAMES))]
-        # (color index, MULTISHAPE_NAMES index) pairs the target / any object may use.
-        self.target_pairs = [p for p in pairs if (p in heldout) == (split == 'val')] if split else pairs
-        self.object_pairs = [p for p in pairs if p not in heldout] if split == 'train' else pairs
+        shapes = range(len(MULTISHAPE_NAMES))
+        if self.color_split is not None:
+            # Held-out colors instead of held-out pairs: every shape with the split's colors.
+            heldout = set()
+            pairs = [(c, s) for c in self.allowed_object_colors for s in shapes]
+            self.target_pairs = [(c, s) for c in self.allowed_target_colors for s in shapes]
+            self.object_pairs = pairs
+        else:
+            # Classic colors only (the 24-color palette always has a color_split).
+            heldout = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(s))
+                       for c, s in (MULTICOLORSHAPE_HELDOUT if heldout_pairs is None else heldout_pairs)}
+            pairs = [(c, s) for c in self.allowed_object_colors for s in shapes]
+            # (color index, MULTISHAPE_NAMES index) pairs the target / any object may use.
+            self.target_pairs = [p for p in pairs if (p in heldout) == (split == 'val')] if split else pairs
+            self.object_pairs = [p for p in pairs if p not in heldout] if split == 'train' else pairs
         self.heldout_pairs = sorted(heldout)
         if same_color is not None:
             # Only targets that leave enough pairs for the level (e.g. in training, a color with all but 3 shapes held
@@ -583,7 +674,8 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
 
     def _reset_sim(self):
         self.sim.set_state(self.initial_state)
-        # Index into COLOR_NAMES of the instructed color; -1 for tasks without a named color.
+        # Index into color_names (COLOR_NAMES or COLORS24_NAMES) of the instructed color; -1 for tasks without
+        # a named color.
         self.target_color = -1
         # Index into MULTISHAPE_NAMES of the instructed shape; -1 for tasks without a named shape.
         self.target_shape = -1
@@ -618,14 +710,16 @@ class ReachEnv(MultiObjectFetchEnv):
                  num_distractors: int = 1, reward_type: str = "Dense", task: str = "Red", width: int = 512,
                  height: int = 512, environment: str = "Reach", split: Optional[str] = None,
                  heldout_pairs: Optional[Sequence[Tuple[str, str]]] = None, same_color: Optional[int] = None,
-                 same_shape: Optional[int] = None) -> None:
+                 same_shape: Optional[int] = None, color_vocab: str = "classic",
+                 color_split: Optional[str] = None) -> None:
         """split (MulticolorShape only): None uses every (color, shape) pair; "train" never shows a held-out pair,
         on any object; "val" always instructs a held-out pair (distractors may use any pair). heldout_pairs:
         (color name, shape name) pairs to hold out, MULTICOLORSHAPE_HELDOUT by default. same_color, same_shape
-        (MulticolorShape only): difficulty level, see _init_shape_pairs."""
+        (MulticolorShape only): difficulty level, see _init_shape_pairs. color_vocab, color_split (Multicolor and
+        MulticolorShape): color names and held-out colors, see _init_colors."""
         super().__init__(
             initial_qpos, obs_type, object_size, target_size, robot_configuration, viewpoint,
-            environment=environment, task=task,
+            environment=environment, task=task, color_vocab=color_vocab, color_split=color_split,
         )
         self.num_distractors = num_distractors
         # Sites of the target and the distractors, in the order of the object indices in `info`.
@@ -652,7 +746,8 @@ class ReachEnv(MultiObjectFetchEnv):
 
         gym_utils.EzPickle.__init__(self, initial_qpos, obs_type, object_size, target_size, robot_configuration,
                                     viewpoint, num_distractors, reward_type, task, width, height, environment,
-                                    split, heldout_pairs, same_color=same_color, same_shape=same_shape)
+                                    split, heldout_pairs, same_color=same_color, same_shape=same_shape,
+                                    color_vocab=color_vocab, color_split=color_split)
 
     def site_radius(self, name):
         """Bounding-sphere radius of a target/distractor site: a cube's corners reach sqrt(3) half-sizes out."""
@@ -731,9 +826,7 @@ class ReachEnv(MultiObjectFetchEnv):
         elif self.task == 'Multicolor':
             assert len(self.color_names) == len(self.colors)
             num_colors = 1 + self.num_distractors
-            color_indices = self.np_random.choice(
-                len(self.colors), size=num_colors, replace=False
-            )
+            color_indices = self._sample_color_indices(num_colors)
             target_idx = int(color_indices[0])
             self.target_color = target_idx
             self.sim.model.site_rgba[self.sim.model.site_name2id('target0')][:3] = self.colors[target_idx]
@@ -891,16 +984,18 @@ class ManipulateEnv(MultiObjectFetchEnv):
                  height: int = 512, target_in_the_air=True, block_gripper=False,
                  environment: str = "Pick", zero_object_velocities: bool = True, split: Optional[str] = None,
                  heldout_pairs: Optional[Sequence[Tuple[str, str]]] = None, same_color: Optional[int] = None,
-                 same_shape: Optional[int] = None) -> None:
+                 same_shape: Optional[int] = None, color_vocab: str = "classic",
+                 color_split: Optional[str] = None) -> None:
         """``zero_object_velocities``: start the blocks at rest after each reset. The state every reset
         restores is the one after the blocks, created inside each other, were pushed apart for 10 steps,
         and the original environments (mujoco-py 2.1) kept its block velocities, up to 1.4 m/s with
         four distractors. False reproduces that. (MulticolorShape objects always start at rest.)
 
-        split, heldout_pairs, same_color, same_shape (MulticolorShape only): as for ReachEnv."""
+        split, heldout_pairs, same_color, same_shape (MulticolorShape only), color_vocab, color_split (Multicolor
+        and MulticolorShape): as for ReachEnv."""
         super().__init__(
             initial_qpos, obs_type, object_size, target_size, robot_configuration, viewpoint,
-            environment=environment, task=task,
+            environment=environment, task=task, color_vocab=color_vocab, color_split=color_split,
         )
         self.zero_object_velocities = zero_object_velocities
         self.num_distractors = num_distractors
@@ -937,7 +1032,7 @@ class ManipulateEnv(MultiObjectFetchEnv):
                                     viewpoint, num_distractors, reward_type, task, width, height, target_in_the_air,
                                     block_gripper, environment, zero_object_velocities=zero_object_velocities,
                                     split=split, heldout_pairs=heldout_pairs, same_color=same_color,
-                                    same_shape=same_shape)
+                                    same_shape=same_shape, color_vocab=color_vocab, color_split=color_split)
 
     def _model_xml(self):
         return generate_multi_camera_xml(self.num_blocks, self.robot, task='pick_place', target_size=self.target_size,
@@ -1036,9 +1131,7 @@ class ManipulateEnv(MultiObjectFetchEnv):
 
         elif self.task == 'Multicolor':
             assert len(self.color_names) == len(self.colors)
-            color_indices = self.np_random.choice(
-                len(self.colors), size=self.num_blocks, replace=False
-            )
+            color_indices = self._sample_color_indices(self.num_blocks)
             target_idx = int(color_indices[0])
             self.target_color = target_idx
             self.sim.model.geom_rgba[self.sim.model.geom_name2id(self.object_names[0])][:3] = (

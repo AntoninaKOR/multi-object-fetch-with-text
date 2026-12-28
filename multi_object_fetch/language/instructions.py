@@ -22,6 +22,24 @@ COLOR_NAMES = (
     "dodger blue",
 )
 
+# The 24-color palette (color_vocab="24color"; Multicolor and MulticolorShape): 7 color terms, each dark, plain and
+# light (21 colors, RGB in ColorsMixin.COLORS24, jittered so that "dark" / "light" are no exact offset), then three
+# colors named by new words (COLORS24_HARD), for a harder test. Index order = COLORS24 rows.
+COLORS24_TERMS = ("red", "orange", "yellow", "green", "turquoise", "blue", "purple")
+COLORS24_HARD = ("pink", "gray", "tan")
+COLORS24_NAMES = tuple(f"{adjective} {term}".strip() for term in COLORS24_TERMS
+                       for adjective in ("dark", "", "light")) + COLORS24_HARD
+COLOR_VOCABS = {"classic": COLOR_NAMES, "24color": COLORS24_NAMES}
+# color_split (24-color palette). "train": every object has one of COLORS24_TRAIN: three terms with all three
+# shades, a (dark, plain) pair, a (plain, light) pair, one dark only and one light only. "val": the target has one of
+# COLORS24_VAL, each an unseen (adjective, term) combination of words seen in training; the others any of the 21.
+# "hard": the target has one of COLORS24_HARD; the others any other of the 24. None: any of the 21.
+COLORS24_VAL = ("light orange", "dark purple", "turquoise", "light turquoise", "dark yellow", "yellow")
+COLORS24_TRAIN = tuple(name for name in COLORS24_NAMES[:21] if name not in COLORS24_VAL)
+COLOR_SPLITS = ("train", "val", "hard")
+# Every color name an instruction may use.
+ALL_COLOR_NAMES = tuple(dict.fromkeys(COLOR_NAMES + COLORS24_NAMES))
+
 # Must stay aligned with ColorsMixin.shape_geoms index order in env.py.
 SHAPE_NAMES = ("sphere", "cube")
 # Shapes rendered from meshes (multi_object_fetch/assets/meshes/<name>.stl): the Language Table blocks, then prisms
@@ -63,7 +81,7 @@ def build_instruction(
 ) -> str:
     """Return the canonical English instruction for an environment/task pair.
 
-    For Multicolor, pass ``color_name`` (from COLOR_NAMES) chosen for this episode.
+    For Multicolor, pass ``color_name`` (from COLOR_NAMES, or from COLORS24_NAMES) chosen for this episode.
     For MulticolorShape, also pass ``shape_name`` (from MULTISHAPE_NAMES).
     For Stack, also pass ``base_color_name``, the color of the block to stack onto.
     """
@@ -77,7 +95,7 @@ def build_instruction(
     if environment not in _ACTION:
         raise ValueError(f"Unknown environment: {environment}")
     if task == "MulticolorShape":
-        if color_name not in COLOR_NAMES:
+        if color_name not in ALL_COLOR_NAMES:
             raise ValueError(f"Unknown color name: {color_name}")
         if shape_name not in MULTISHAPE_NAMES:
             raise ValueError(f"Unknown shape name: {shape_name}")
@@ -85,7 +103,7 @@ def build_instruction(
     if task == "Multicolor":
         if color_name is None:
             raise ValueError("Multicolor requires color_name")
-        if color_name not in COLOR_NAMES:
+        if color_name not in ALL_COLOR_NAMES:
             raise ValueError(f"Unknown color name: {color_name}")
         return f"{_ACTION[environment]} the {color_name} object"
     if task not in _TARGET:
@@ -130,6 +148,26 @@ INSTRUCTIONS.update(
         )
         for environment in MULTICOLORSHAPE_ENVIRONMENTS
         for color_name in COLOR_NAMES
+        for shape_name in MULTISHAPE_NAMES
+    }
+)
+
+# 24-color names that are not classic names (the others' sentences are above), same key layout.
+_NEW_COLORS24_NAMES = tuple(name for name in COLORS24_NAMES if name not in COLOR_NAMES)
+INSTRUCTIONS.update(
+    {
+        (environment, "Multicolor", color_name): build_instruction(environment, "Multicolor", color_name=color_name)
+        for environment in _ACTION
+        for color_name in _NEW_COLORS24_NAMES
+    }
+)
+INSTRUCTIONS.update(
+    {
+        (environment, "MulticolorShape", color_name, shape_name): build_instruction(
+            environment, "MulticolorShape", color_name=color_name, shape_name=shape_name
+        )
+        for environment in MULTICOLORSHAPE_ENVIRONMENTS
+        for color_name in _NEW_COLORS24_NAMES
         for shape_name in MULTISHAPE_NAMES
     }
 )

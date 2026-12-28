@@ -37,7 +37,8 @@ def test_env_ids_are_those_of_the_prism_branch():
     compare = goldens.compare_grown(ids=[column for column in golden if column != "ids"])
     results = compare(actual, golden, Policy(EXACT))
     assert all(r.ok for r in results), goldens.failure_report("registry", results)
-    # The port adds Stack's Shaped and LiftRamp rewards.
+    # The port adds Stack's Shaped and LiftRamp rewards, and the 24-color palette's ids (test_color_vocab).
     theirs, ours = set(golden["ids"].tolist()), set(actual["ids"].tolist())
-    assert (len(theirs), len(ours)) == (674, 714)
-    assert {i.split("_")[-1] for i in ours - theirs} == {"Shaped-v1", "LiftRamp-v1"}
+    colors24 = {i for i in ours if "24Color" in i.split("_")[0]}
+    assert (len(theirs), len(ours - colors24)) == (674, 714)
+    assert {i.split("_")[-1] for i in ours - colors24 - theirs} == {"Shaped-v1", "LiftRamp-v1"}

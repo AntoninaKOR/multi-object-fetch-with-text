@@ -249,6 +249,41 @@ Other pairs can be held out with `gym.make(..., split='train' or 'val', heldout_
 The `_Train` / `_Val` IDs have a fourth `_`-separated part, so they go through `gym.make`; dynalang's `mof_` task
 names (`{Env}{Task}_{n}Distractors_{Reward}-v1`) do not parse them.
 
+### 24-color palette and held-out colors
+`Multicolor` and `MulticolorShape` can use a second palette, to test whether a model composes known words into unseen
+color names: 7 color terms, each dark, plain and light (21 colors), plus 3 colors named by new words
+(`color_vocab='24color'`, names `COLORS24_NAMES`, RGB `ColorsMixin.COLORS24`). The shades are built in OKLCH with a
+lightness shift, hue and chroma jittered per color, so "dark" and "light" are a consistent direction but no exact RGB
+offset. Rendered (CPU), every pair is at least CIEDE2000 10 apart and no face is darker than L* 18.
+`info["target_color"]` indexes `env.color_names`.
+
+| term | dark | (none) | light |
+|:--|:--|:--|:--|
+| red | **dark red** | **red** | **light red** |
+| orange | **dark orange** | **orange** | light orange |
+| yellow | dark yellow | yellow | **light yellow** |
+| green | **dark green** | **green** | **light green** |
+| turquoise | **dark turquoise** | turquoise | light turquoise |
+| blue | **dark blue** | **blue** | **light blue** |
+| purple | dark purple | **purple** | **light purple** |
+| new words | pink, gray, tan | | |
+
+**Bold**: the 15 training colors (`COLORS24_TRAIN`): three terms with all three shades, a (dark, plain) pair, a
+(plain, light) pair, one dark and one light only. The other 6 (`COLORS24_VAL`) are unseen combinations of words seen
+in training; the new words (`COLORS24_HARD`) are a harder test.
+
+| task name | target color | other objects' colors |
+|:--|:--|:--|
+| `Multicolor24ColorTrain`, `MulticolorShape24ColorTrain` | a training color | training colors |
+| `...24ColorVal` | a val color | any of the 21 |
+| `...24ColorHard` | pink, gray or tan | any of the 24 |
+
+The split is in the task name, so the IDs keep three parts for dynalang, e.g.
+`ReachMulticolor24ColorVal_4Distractors_Dense-v1`; levels go after `24Color`:
+`PushMulticolorShape24ColorC1S1Train_4Distractors_Dense-v1`. In code: `gym.make(..., color_vocab='24color',
+color_split='train' | 'val' | 'hard')`; the palette always has a split, which replaces the held-out pairs (`split`).
+Stack and the other tasks use the classic colors.
+
 ### Which object the gripper is at
 In every Reach task `info` tells which object the gripper is at, so that a failure can be put down to the wrong color,
 the wrong shape or no choice at all. Objects are numbered from the target (0) through the distractors (1, ...).
