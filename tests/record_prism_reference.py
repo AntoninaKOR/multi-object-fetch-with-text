@@ -1,6 +1,6 @@
 """Record what the original MulticolorShape code registers and draws, for test_prism_reference.py: branch
-``heart-shape`` (prism-shapes 9baa935 with the heart shape added; before the heart, ``prism-shapes-selected-object``
-b552086, whose Reach info the port's own tests cover).
+``heart-shape`` (prism-shapes 9baa935 with the heart shape added and the sphere taken out of Push; before that,
+``prism-shapes-selected-object`` b552086, whose Reach info the port's own tests cover).
 
 That branch differs from the port in the robot's joint limits: MuJoCo 4 enforces the ranges of the Fetch arm joints,
 which MuJoCo 2.1 did not and fbc switches off. Recorded with them off, as in fbc, its scenes equal the port's exactly.

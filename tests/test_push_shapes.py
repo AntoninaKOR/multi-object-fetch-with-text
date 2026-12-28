@@ -1,5 +1,5 @@
-"""Port only: Push MulticolorShape, where every block is a physical object of any of the 8 shapes. The flat shapes are
-drawn as a mesh and collide as convex pieces."""
+"""Port only: Push MulticolorShape, where every block is a physical object of any of the 8 shapes but the sphere.
+The flat shapes are drawn as a mesh and collide as convex pieces."""
 import pickle
 import xml.etree.ElementTree as ElementTree
 
@@ -16,6 +16,8 @@ from test_shape_tasks import LEVEL, level_counts
 pytestmark = pytest.mark.skipif(backend.IS_REFERENCE, reason="mujoco-py 2.1 has no version of these tasks")
 
 PUSH_SHAPE = 'PushMulticolorShape_{}Distractors_Dense-v1'
+# Push has no spheres (ManipulateEnv.EXCLUDED_SHAPES: they roll away); its blocks have the other shapes.
+PUSH_SHAPES = tuple(shape for shape in MULTISHAPE_NAMES if shape != 'sphere')
 STIFF_SOLREF, DEFAULT_SOLREF = (0.004, 1), (0.02, 1)
 GRIPPER_OPEN = np.array([0., 0., 0., 1.])
 
@@ -138,6 +140,7 @@ def test_scene(num_distractors):
         assert (color, shape) == (env.target_color, env.target_shape)
         assert env.instruction == f"push the {COLOR_NAMES[color]} {MULTISHAPE_NAMES[shape]}"
         assert len(set(pairs)) == len(pairs)  # the instruction names exactly one object
+        assert all(MULTISHAPE_NAMES[s] in PUSH_SHAPES for _, s in pairs)
         assert level_counts(pairs)[:2] == (env.same_color_distractors, env.same_shape_distractors)
         if num_distractors >= 1:
             assert env.same_color_distractors >= 1
@@ -149,8 +152,8 @@ def test_scene(num_distractors):
             assert collision_points(env, name)[:, 2].min() == pytest.approx(env.table_top, abs=1e-4)
         # The goal is where object0's center is when it rests on the table.
         assert env.goal[2] == pytest.approx(site(env, 'object0')[2])
-        target_shapes.add(shape)
-    assert target_shapes == set(range(len(MULTISHAPE_NAMES)))
+        target_shapes.add(MULTISHAPE_NAMES[shape])
+    assert target_shapes == set(PUSH_SHAPES)
 
 
 @pytest.mark.parametrize('zero_object_velocities', [True, False])
@@ -191,7 +194,7 @@ def test_masses_follow_the_volume():
     assert mass['triangle'] < mass['heart'] < mass['pentagon']
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_every_shape_moves_like_a_body_compiled_with_its_inertia(shape):
     """MuJoCo classes bodies with a centered mass as "simple" when it compiles them and then takes their mass matrix
     for diagonal, which is wrong for a moon, star or pentagon."""
@@ -278,7 +281,7 @@ def push_to_goal(env, steps):
 
 
 @pytest.mark.parametrize('yaw,side', [(0.4, 0.015), (2.0, -0.015)])
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_pushing_a_shape_equals_pushing_a_block_built_as_it(shape, yaw, side, monkeypatch):
     """The blocks have the geoms of all shapes, and a reset switches one of them on and sets the inertia. In contact
     with the table, the fingers and another block they must move as if they had been built with that shape."""
@@ -315,7 +318,7 @@ def test_pushing_a_shape_equals_pushing_a_block_built_as_it(shape, yaw, side, mo
     assert moved['object0'] > 0.05 and moved['object1'] > 0.01, moved
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_every_shape_rests_and_can_be_pushed(shape):
     env = make_target(shape)
     pushed, own_geoms = 0, set()
@@ -338,7 +341,7 @@ def test_every_shape_rests_and_can_be_pushed(shape):
     assert (prefix in own_geoms) == (shape not in MESH_SHAPE_NAMES)
 
 
-@pytest.mark.parametrize('shape', MULTISHAPE_NAMES)
+@pytest.mark.parametrize('shape', PUSH_SHAPES)
 def test_a_shape_fits_between_the_fingers(shape):
     """Turned any way, also a triangle, whose center is not in the middle of its width."""
     env = make_target(shape)
@@ -364,8 +367,6 @@ def test_a_shape_fits_between_the_fingers(shape):
         axis /= np.linalg.norm(axis)
         put(yaw, between)
         along = (collision_points(env, 'object0') - between) @ axis
-        if shape == 'sphere':
-            along = np.array([-1, 1]) * env.object_size
         width = np.ptp(along)
         if width > 0.1:
             continue  # wider than the gripper opens
@@ -413,6 +414,22 @@ def test_split(split):
         assert (pairs[0] in HELDOUT) == (split == 'Val')
         if split == 'Train':
             assert not set(pairs) & HELDOUT
+
+
+@pytest.mark.parametrize('name', [
+    PUSH_SHAPE.format(4), 'PushMulticolorShape_4Distractors_Dense_Train-v1',
+    'PushMulticolorShape_4Distractors_Dense_Val-v1', 'PushMulticolorShapeC0S4_4Distractors_Dense-v1',
+    'PushMulticolorShapeC4S0_4Distractors_Dense_Train-v1', 'PushMulticolorShapeC2S2_4Distractors_Dense_Val-v1'])
+def test_no_spheres(name):
+    env = make(name)
+    assert env.EXCLUDED_SHAPES == ('sphere',)
+    shapes = {MULTISHAPE_NAMES[s] for _, s in env.target_pairs} | {MULTISHAPE_NAMES[s] for _, s in env.object_pairs}
+    assert shapes == set(PUSH_SHAPES)
+    for _ in range(10):
+        env.reset()
+        assert all(MULTISHAPE_NAMES[s] in PUSH_SHAPES for _, s in push_objects(env))
+    # Reach keeps them.
+    assert 'sphere' in {MULTISHAPE_NAMES[s] for _, s in make(name.replace('Push', 'Reach')).target_pairs}
 
 
 def test_errors():

@@ -341,6 +341,9 @@ _RESTORED_DATA = ("ctrl", "mocap_pos", "mocap_quat", "qacc_warmstart", "qfrc_app
 
 
 class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, ABC):
+    # MulticolorShape: MULTISHAPE_NAMES shapes that never appear (on the target or a distractor) in this environment.
+    EXCLUDED_SHAPES: Tuple[str, ...] = ()
+
     def __init__(self, initial_qpos: Dict[str, Any], obs_type: str = "dictstate", object_size: float = 0.045,
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
                  randomize_background_color: bool = False, randomize_table_color: bool = False,
@@ -392,7 +395,9 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
 
         same_color, same_shape (difficulty level, both or neither): exactly this many distractors share the
         target's color (not its shape), and this many its shape (not its color); the others share neither. None:
-        one of each when there are enough distractors, the rest any unused pair (see _sample_shape_objects)."""
+        one of each when there are enough distractors, the rest any unused pair (see _sample_shape_objects).
+
+        Pairs with a shape in EXCLUDED_SHAPES are never used, in any split."""
         if self.task == 'MulticolorShape' and self.environment not in MULTICOLORSHAPE_ENVIRONMENTS:
             raise ValueError(f"MulticolorShape has no instructions for {self.environment}")
         if split not in (None, 'train', 'val'):
@@ -411,7 +416,8 @@ class MultiObjectFetchEnv(fetch_env.FetchEnv, gym_utils.EzPickle, ColorsMixin, A
         self.same_color, self.same_shape = same_color, same_shape
         heldout = {(COLOR_NAMES.index(c), MULTISHAPE_NAMES.index(s))
                    for c, s in (MULTICOLORSHAPE_HELDOUT if heldout_pairs is None else heldout_pairs)}
-        pairs = [(c, s) for c in range(len(COLOR_NAMES)) for s in range(len(MULTISHAPE_NAMES))]
+        pairs = [(c, s) for c in range(len(COLOR_NAMES)) for s in range(len(MULTISHAPE_NAMES))
+                 if MULTISHAPE_NAMES[s] not in self.EXCLUDED_SHAPES]
         # (color index, MULTISHAPE_NAMES index) pairs the target / any object may use.
         self.target_pairs = [p for p in pairs if (p in heldout) == (split == 'val')] if split else pairs
         self.object_pairs = [p for p in pairs if p not in heldout] if split == 'train' else pairs
@@ -884,6 +890,9 @@ class ManipulateEnv(MultiObjectFetchEnv):
     # MulticolorShape objects lie flat on the table with a random turn about the vertical: any for the mesh shapes,
     # +-45 degrees for cubes (covers all, a cube repeats every 90).
     CUBE_MAX_YAW = np.radians(45)
+    # A pushed sphere rolls on: it has no rolling friction (condim 3) and bounces off the gripper, so after a push at
+    # full speed it goes on ~20 cm (flat shapes ~1 cm) and often off the table. The sphere geoms stay in the model.
+    EXCLUDED_SHAPES = ('sphere',)
 
     def __init__(self, initial_qpos: Dict[str, Any], obs_type: str = "dictstate", object_size: float = 0.045,
                  target_size: float = 0.04, robot_configuration: str = "default", viewpoint: str = "frontview",
